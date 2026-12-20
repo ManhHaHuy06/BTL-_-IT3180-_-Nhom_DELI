@@ -1,0 +1,436 @@
+/* ================================================================
+   Shell 1 — Storefront Shell (Customer Supermarket Experience)
+   ================================================================ */
+
+.sf-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+
+.sf-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.sf-header-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 10px var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.sf-brand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  flex-shrink: 0;
+  text-align: left;
+}
+
+.sf-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.sf-brand-sub {
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.sf-search {
+  flex: 1;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sf-search .input-with-icon {
+  flex: 1;
+}
+
+.sf-search-input {
+  min-height: 38px;
+  background: var(--bg-subtle);
+}
+
+.sf-search-input:focus {
+  background: var(--bg-surface);
+}
+
+.sf-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.sf-cart-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out),
+              border-color var(--duration-fast) var(--ease-out);
+}
+
+.sf-cart-btn svg {
+  width: 17px;
+  height: 17px;
+  color: var(--brand-600);
+}
+
+.sf-cart-btn:hover,
+.sf-cart-btn.is-active {
+  background: var(--brand-50);
+  border-color: var(--brand-200);
+  color: var(--brand-700);
+}
+
+.sf-cart-badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--brand-600);
+  color: var(--text-inverse);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sf-user-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 3px 10px 3px 4px;
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out),
+              border-color var(--duration-fast) var(--ease-out);
+}
+
+.sf-user-btn:hover,
+.sf-user-btn.is-active {
+  background: var(--bg-subtle);
+  border-color: var(--border-default);
+}
+
+.sf-avatar {
+  width: 30px;
+  height: 30px;
+}
+
+.sf-user-name {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-subnav {
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.sf-subnav-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-x: auto;
+}
+
+.sf-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--duration-fast) var(--ease-out),
+              border-color var(--duration-fast) var(--ease-out);
+}
+
+.sf-nav-link svg {
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+}
+
+.sf-nav-link:hover {
+  color: var(--text-primary);
+}
+
+.sf-nav-link.is-active {
+  color: var(--brand-700);
+  font-weight: 600;
+  border-bottom-color: var(--brand-600);
+}
+
+.sf-nav-link.is-active svg {
+  color: var(--brand-600);
+}
+
+.sf-nav-profile {
+  margin-left: auto;
+}
+
+.sf-main {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: var(--space-5);
+  flex: 1;
+}
+
+/* ================================================================
+   Shell 2 — Backoffice Shell Extensions
+   ================================================================ */
+
+.brand-env {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border: 1px solid var(--brand-200);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  margin-left: 2px;
+}
+
+.nav-group-sep {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--border-default);
+}
+
+.main-content-wide {
+  max-width: none;
+  padding: var(--space-4) var(--space-5);
+}
+
+/* ================================================================
+   Shell 3 — Mobile Operations Shell (Shipper)
+   ================================================================ */
+
+.mob-ops-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+
+.mob-ops-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.mob-ops-header-inner {
+  max-width: 600px;
+  margin: 0 auto;
+  height: 58px;
+  padding: 0 var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.mob-ops-brand-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.mob-ops-brand-meta .brand-name {
+  font-size: 0.9375rem;
+  letter-spacing: 0.01em;
+}
+
+.mob-ops-driver {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.mob-ops-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mob-ops-avatar-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  border-radius: var(--radius-full);
+}
+
+.mob-ops-main {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-4) 84px;
+  flex: 1;
+}
+
+/* ================================================================
+   Shared Mobile Bottom Navigation Bar
+   ================================================================ */
+
+.mobile-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-default);
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  padding: 4px var(--space-2) calc(4px + env(safe-area-inset-bottom, 0px));
+}
+
+.sf-mobile-nav {
+  display: none;
+}
+
+.mob-ops-bottom-nav {
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.mobile-tab {
+  flex: 1;
+  min-height: 50px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.mobile-tab svg {
+  width: 20px;
+  height: 20px;
+}
+
+.mobile-tab.is-active {
+  color: var(--brand-700);
+  font-weight: 600;
+}
+
+.mobile-tab-icon-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.mobile-tab-badge {
+  position: absolute;
+  top: -5px;
+  right: -10px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--brand-600);
+  color: var(--text-inverse);
+  font-size: 0.625rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ================================================================
+   Responsive Storefront Rules
+   ================================================================ */
+
+@media (max-width: 900px) {
+  .sf-user-name,
+  .sf-brand-sub {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .sf-header-inner {
+    flex-wrap: wrap;
+    padding: 10px var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .sf-search {
+    order: 3;
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .sf-subnav {
+    display: none;
+  }
+
+  .sf-cart-label {
+    display: none;
+  }
+
+  .sf-mobile-nav {
+    display: flex;
+  }
+
+  .sf-main {
+    padding: var(--space-4) var(--space-4) 84px;
+  }
+}
