@@ -1,5 +1,7 @@
+import { refundCancelledOrder } from "../cancellation.js";
+import { orderChanged } from "../supportRealtime.js";
 import {Router} from "express";
-import {query} from "../db.js";
+import {query,pool} from "../db.js";
 import {authenticate,requireRoles} from "../middleware/auth.js";
 import {asyncHandler,ok,bad} from "../utils/http.js";
 
@@ -65,7 +67,7 @@ r.get("/",asyncHandler(async(req,res)=>{
      ON o.order_id=d.order_id
    LEFT JOIN users u
      ON u.user_id=d.delivery_staff_id
-   WHERE ${where}
+   WHERE d.delivery_status <> 'CANCELLED' AND ${where}
    ORDER BY d.updated_at DESC
  `,p);
 
@@ -96,70 +98,46 @@ r.patch("/:id",asyncHandler(async(req,res)=>{
    return bad(res,400,"Trạng thái giao hàng không hợp lệ");
 
 
- const d=(await query(`
-   SELECT
-     d.*,
-     o.order_id
-   FROM deliveries d
-   JOIN orders o
-     ON o.order_id=d.order_id
-   WHERE d.delivery_id=?
- `,[req.params.id]))[0];
-
- if(!d)
-   return bad(res,404,"Không tìm thấy đơn giao hàng");
-
-
- // Shipper chỉ được cập nhật đơn được phân công cho mình
- if(
-   req.user.roles.includes("DELIVERY_STAFF") &&
-   d.delivery_staff_id!==req.user.user_id
- ){
-   return bad(res,403,"Đơn hàng chưa được phân công cho bạn");
+ const c=await pool.getConnection();
+ try {
+   await c.beginTransaction();
+   const [[order]]=await c.execute(
+     "SELECT order_id,order_status,customer_id,payment_status FROM orders WHERE order_id=(SELECT order_id FROM deliveries WHERE delivery_id=?) FOR UPDATE",
+     [req.params.id]
+   );
+   const [[d]]=await c.execute("SELECT * FROM deliveries WHERE delivery_id=? FOR UPDATE",[req.params.id]);
+   if(!order || !d){
+     await c.rollback();
+     return bad(res,404,"Không tìm thấy đơn giao hàng");
+   }
+   if(req.user.roles.includes("DELIVERY_STAFF") && d.delivery_staff_id!==req.user.user_id){
+     await c.rollback();
+     return bad(res,403,"Đơn hàng chưa được phân công cho bạn");
+   }
+   const next={ASSIGNED:["PICKED_UP"],PICKED_UP:["DELIVERING"],DELIVERING:["DELIVERED","FAILED"],FAILED:["RETURNED"]};
+   if(order.order_status==="CANCELLED" || !next[d.delivery_status]?.includes(status)){
+     await c.rollback();
+     return bad(res,409,order.order_status==="CANCELLED" ? "Khách hàng đã hủy đơn này." : "Trạng thái giao hàng đã thay đổi.");
+   }
+   const map={PICKED_UP:"DELIVERING",DELIVERING:"DELIVERING",DELIVERED:"DELIVERED",FAILED:"DELIVERY_FAILED",RETURNED:"CANCELLED"};
+   await c.execute(`UPDATE deliveries SET delivery_status=?, failure_reason=?, proof_image_url=?,
+     picked_up_at=IF(?='PICKED_UP',NOW(),picked_up_at), delivered_at=IF(?='DELIVERED',NOW(),delivered_at)
+     WHERE delivery_id=?`,[status,failure_reason||null,proof_image_url||null,status,status,d.delivery_id]);
+   if(map[status]==="CANCELLED" && !await refundCancelledOrder(c, order)){
+     await c.rollback();
+     return bad(res,409,"Không tìm thấy giao dịch đã thanh toán hợp lệ.");
+   }
+   await c.execute("UPDATE orders SET order_status=? WHERE order_id=?",[map[status],d.order_id]);
+   await c.execute("INSERT INTO delivery_status_histories(delivery_id,status,note,updated_by) VALUES(?,?,?,?)",
+     [d.delivery_id,status,failure_reason||null,req.user.user_id]);
+   await c.commit();
+   orderChanged(req, order.order_id, order.customer_id, d.delivery_staff_id);
+ } catch(err) {
+   await c.rollback();
+   throw err;
+ } finally {
+   c.release();
  }
-
-
- await query(`
-   UPDATE deliveries
-   SET
-     delivery_status=?,
-     failure_reason=?,
-     proof_image_url=?,
-     picked_up_at=IF(?='PICKED_UP',NOW(),picked_up_at),
-     delivered_at=IF(?='DELIVERED',NOW(),delivered_at)
-   WHERE delivery_id=?
- `,[
-   status,
-   failure_reason||null,
-   proof_image_url||null,
-   status,
-   status,
-   req.params.id
- ]);
-
-
- const map={
-   PICKED_UP:"DELIVERING",
-   DELIVERING:"DELIVERING",
-   DELIVERED:"DELIVERED",
-   FAILED:"DELIVERY_FAILED",
-   RETURNED:"CANCELLED"
- };
-
- if(map[status]){
-
-   await query(`
-     UPDATE orders
-     SET order_status=?
-     WHERE order_id=?
-   `,[
-     map[status],
-     d.order_id
-   ]);
-
- }
-
-
  ok(res,null,"Đã cập nhật giao nhận");
 
 }));
@@ -227,24 +205,20 @@ r.post("/assign",requireRoles("CS_MANAGER"),asyncHandler(async(req,res)=>{
 
 
  // Phân công
- await query(`
-   UPDATE deliveries
-   SET
-     delivery_staff_id=?,
+ const assigned=await query(`UPDATE deliveries SET delivery_staff_id=?,
      delivery_status='ASSIGNED',
-     assigned_at=NOW()
-   WHERE order_id=?
+     assigned_at=NOW() WHERE order_id=? AND delivery_status IN ('WAITING_ASSIGNMENT','ASSIGNED') AND picked_up_at IS NULL
  `,[
    delivery_staff_id,
    order_id
  ]);
 
 
+ if(!assigned.affectedRows) return bad(res,409,"Đơn không còn chờ nhận hàng.");
  // Đơn hàng đã sẵn sàng giao
  await query(`
    UPDATE orders
-   SET order_status='READY_FOR_DELIVERY'
-   WHERE order_id=?
+   SET order_status='READY_FOR_DELIVERY' WHERE order_id=? AND order_status IN ('CONFIRMED','PREPARING','READY_FOR_DELIVERY')
  `,[order_id]);
 
 

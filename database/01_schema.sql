@@ -180,6 +180,7 @@ CREATE TABLE orders (
     subtotal_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
     promotion_discount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
     points_discount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+    points_balance_after INT UNSIGNED NULL,
     shipping_fee DECIMAL(15,2) NOT NULL DEFAULT 0.00,
     total_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
     note VARCHAR(500) NULL,
@@ -238,6 +239,7 @@ CREATE TABLE payments (
     order_id BIGINT UNSIGNED NOT NULL,
     payment_method ENUM('CASH', 'CARD', 'BANK_TRANSFER', 'EWALLET', 'ONLINE_GATEWAY') NOT NULL,
     amount DECIMAL(15,2) NOT NULL,
+    cash_received BIGINT UNSIGNED NULL,
     payment_status ENUM('PENDING', 'SUCCESS', 'FAILED', 'REFUNDED') NOT NULL DEFAULT 'PENDING',
     provider_name VARCHAR(100) NULL,
     transaction_code VARCHAR(150) NULL UNIQUE,
@@ -331,7 +333,7 @@ CREATE TABLE deliveries (
     order_id BIGINT UNSIGNED NOT NULL UNIQUE,
     delivery_staff_id BIGINT UNSIGNED NULL,
     delivery_status ENUM('WAITING_ASSIGNMENT', 'ASSIGNED', 'PICKED_UP', 'DELIVERING',
-                         'DELIVERED', 'FAILED', 'RETURNED') NOT NULL DEFAULT 'WAITING_ASSIGNMENT',
+                         'DELIVERED', 'FAILED', 'RETURNED', 'CANCELLED') NOT NULL DEFAULT 'WAITING_ASSIGNMENT',
     assigned_at DATETIME NULL,
     picked_up_at DATETIME NULL,
     delivered_at DATETIME NULL,
@@ -401,6 +403,30 @@ CREATE TABLE support_messages (
         REFERENCES support_tickets(ticket_id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_support_messages_sender FOREIGN KEY (sender_id)
         REFERENCES users(user_id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS ticket_delegations (
+    delegation_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    ticket_id BIGINT UNSIGNED NOT NULL,
+    sender_id BIGINT UNSIGNED NOT NULL,
+    recipient_id BIGINT UNSIGNED NOT NULL,
+    note TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    read_at DATETIME NULL,
+    INDEX idx_delegations_received (recipient_id, read_at),
+    INDEX idx_delegations_sent (sender_id, created_at),
+    FOREIGN KEY (ticket_id) REFERENCES support_tickets(ticket_id) ON DELETE CASCADE,
+    FOREIGN KEY (sender_id) REFERENCES users(user_id),
+    FOREIGN KEY (recipient_id) REFERENCES users(user_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS ticket_reads (
+    ticket_id BIGINT UNSIGNED NOT NULL,
+    staff_id BIGINT UNSIGNED NOT NULL,
+    last_message_id BIGINT UNSIGNED NOT NULL,
+    PRIMARY KEY (ticket_id, staff_id),
+    FOREIGN KEY (ticket_id) REFERENCES support_tickets(ticket_id) ON DELETE CASCADE,
+    FOREIGN KEY (staff_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE ticket_reviews (

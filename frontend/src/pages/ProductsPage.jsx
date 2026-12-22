@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { usePageState } from "../lib/PageMemory";
+import { PromotionDetails } from "../components/PromotionDetails";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { del, get, post, put } from "../lib/api";
 import { formatNumber, getUserRoles, money } from "../lib/format";
 import {
   IconCart,
-  IconCopy,
   IconEdit,
   IconMinus,
   IconPlus,
@@ -64,8 +65,8 @@ function CustomerStorefrontCatalog({
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [promos, setPromos] = useState([]);
-  const [selectedCat, setSelectedCat] = useState("");
-  const [sortBy, setSortBy] = useState("name");
+  const [selectedCat, setSelectedCat] = usePageState("ProductsPage.selectedCat", "");
+  const [sortBy, setSortBy] = usePageState("ProductsPage.sortBy", "name");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyProductId, setBusyProductId] = useState(null);
@@ -97,10 +98,10 @@ function CustomerStorefrontCatalog({
     get("/products/categories")
       .then(data => setCategories(Array.isArray(data) ? data : []))
       .catch(() => {});
-    get("/promotions")
+    get("/promotions/available")
       .then(data =>
         setPromos(
-          Array.isArray(data) ? data.filter(p => p.status === "ACTIVE").slice(0, 4) : []
+          Array.isArray(data) ? data.slice(0, 4) : []
         )
       )
       .catch(() => {});
@@ -163,14 +164,7 @@ function CustomerStorefrontCatalog({
     }
   };
 
-  const copyCode = async code => {
-    try {
-      await navigator.clipboard.writeText(code);
-      toast.success(`Đã sao chép mã ${code}.`);
-    } catch {
-      toast.success(`Mã ưu đãi: ${code}`);
-    }
-  };
+  const [selectedPromo, setSelectedPromo] = useState(null);
 
   const activeCategoryName =
     categories.find(c => String(c.category_id) === selectedCat)?.category_name ||
@@ -178,6 +172,7 @@ function CustomerStorefrontCatalog({
 
   return (
     <>
+      {selectedPromo && <PromotionDetails promo={selectedPromo} onClose={() => setSelectedPromo(null)} />}
       {promos.length > 0 && (
         <div className="sf-promo-strip" aria-label="Mã khuyến mãi đang áp dụng">
           <span className="sf-promo-label">
@@ -189,12 +184,13 @@ function CustomerStorefrontCatalog({
               key={p.promotion_id || p.promotion_code}
               type="button"
               className="sf-promo-chip"
-              onClick={() => copyCode(p.promotion_code)}
-              title={p.description || p.promotion_name}
+              onClick={() => setSelectedPromo(p)}
+              aria-haspopup="dialog"
+              title="Xem chi tiết ưu đãi"
             >
               <strong className="mono">{p.promotion_code}</strong>
               <span>— {p.promotion_name}</span>
-              <IconCopy />
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
           ))}
         </div>
@@ -400,35 +396,46 @@ function CustomerStorefrontCatalog({
 function AdminProductsInventory({ isManager }) {
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [query, setQuery] = useState("");
-  const [selectedCat, setSelectedCat] = useState("");
-  const [stockTab, setStockTab] = useState("ALL");
+  const [query, setQuery] = usePageState("ProductsPage.query", "");
+  const [selectedCat, setSelectedCat] = usePageState("ProductsPage.selectedCat", "");
+  const [stockTab, setStockTab] = usePageState("ProductsPage.stockTab", "ALL");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(null); // null | "create" | product object
   const toast = useToast();
 
-  const load = useCallback(async (searchText = "", catId = "") => {
+  const searchTimer = useRef(null);
+  const requestId = useRef(0);
+  const load = useCallback(async () => {
+    clearTimeout(searchTimer.current);
+    const id = ++requestId.current;
     try {
       setLoading(true);
       setError("");
-      const params = new URLSearchParams({ q: searchText, status: "ALL", limit: "100" });
-      if (catId) params.set("category_id", catId);
+      const params = new URLSearchParams({ q: query.trim(), status: "ALL", limit: "100" });
+      if (selectedCat) params.set("category_id", selectedCat);
       const data = await get(`/products?${params.toString()}`);
-      setItems(data.items || []);
+      if (id === requestId.current) setItems(data.items || []);
     } catch (err) {
-      setError(err.message || "Không thể tải danh sách kho sản phẩm.");
+      if (id === requestId.current) setError(err.message || "Không thể tải danh sách kho sản phẩm.");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [query, selectedCat]);
 
   useEffect(() => {
-    load("", "");
+    searchTimer.current = setTimeout(load, query.trim() ? 200 : 0);
+    return () => {
+      clearTimeout(searchTimer.current);
+      requestId.current++;
+    };
+  }, [load, query]);
+
+  useEffect(() => {
     get("/products/categories")
       .then(data => setCategories(Array.isArray(data) ? data : []))
       .catch(() => {});
-  }, [load]);
+  }, []);
 
   const counts = useMemo(() => {
     const inStock = items.filter(p => Number(p.stock_quantity) > 0 && p.status === "ACTIVE").length;
@@ -459,7 +466,7 @@ function AdminProductsInventory({ isManager }) {
 
   const handleSearchSubmit = e => {
     e.preventDefault();
-    load(query.trim(), selectedCat);
+    load();
   };
 
   return (
@@ -510,10 +517,7 @@ function AdminProductsInventory({ isManager }) {
                 id="admin-cat-filter"
                 className="control index-select"
                 value={selectedCat}
-                onChange={e => {
-                  setSelectedCat(e.target.value);
-                  load(query.trim(), e.target.value);
-                }}
+                onChange={e => setSelectedCat(e.target.value)}
               >
                 <option value="">Tất cả danh mục</option>
                 {categories.map(c => (
@@ -523,9 +527,6 @@ function AdminProductsInventory({ isManager }) {
                 ))}
               </select>
 
-              <Button type="submit" size="sm">
-                Tìm kiếm
-              </Button>
               {(query || selectedCat) && (
                 <Button
                   variant="ghost"
@@ -533,7 +534,7 @@ function AdminProductsInventory({ isManager }) {
                   onClick={() => {
                     setQuery("");
                     setSelectedCat("");
-                    load("", "");
+
                   }}
                 >
                   Xóa lọc
@@ -546,7 +547,7 @@ function AdminProductsInventory({ isManager }) {
         {loading && items.length === 0 ? (
           <TableSkeleton rows={6} />
         ) : error ? (
-          <ErrorState message={error} onRetry={() => load(query.trim(), selectedCat)} />
+          <ErrorState message={error} onRetry={() => load()} />
         ) : visibleItems.length === 0 ? (
           <EmptyState
             title="Không có sản phẩm nào phù hợp"
@@ -635,7 +636,7 @@ function AdminProductsInventory({ isManager }) {
           categories={categories}
           onClose={() => setEditing(null)}
           onSaved={() => {
-            load(query.trim(), selectedCat);
+            load();
             toast.success(
               editing === "create" ? "Đã thêm sản phẩm mới." : "Đã cập nhật sản phẩm."
             );

@@ -17,18 +17,20 @@ import {
 import { Button } from "../ui";
 
 export const BACKOFFICE_NAV_ITEMS = [
-  { id: "dashboard", label: "Tổng quan", roles: ["CS_MANAGER"], icon: IconDashboard, group: "ops" },
-  { id: "orders", label: "Đơn hàng", roles: ["CS_MANAGER", "CS_AGENT", "CASHIER"], icon: IconOrders, group: "ops" },
+  { id: "dashboard", label: "Báo cáo ngày", roles: ["CS_MANAGER"], icon: IconDashboard, group: "reports" },
+  { id: "orders", label: "Đơn hàng", roles: ["CS_MANAGER", "CS_AGENT"], icon: IconOrders, group: "ops" },
   { id: "products", label: "Kho & Sản phẩm", roles: ["CS_MANAGER", "CS_AGENT", "CASHIER"], icon: IconProducts, group: "ops" },
-  { id: "pos", label: "Bán tại quầy", roles: ["CASHIER", "CS_MANAGER"], icon: IconPos, group: "ops" },
+  { id: "pos", label: "Bán tại quầy", roles: ["CASHIER"], icon: IconPos, group: "ops" },
+  { id: "invoices", label: "Lịch sử hóa đơn", roles: ["CASHIER"], icon: IconOrders, group: "ops" },
   { id: "promotions", label: "Khuyến mãi", roles: ["CS_MANAGER"], icon: IconPromotions, group: "growth" },
   { id: "support", label: "CSKH & Ticket", roles: ["CS_AGENT", "CS_MANAGER"], icon: IconSupport, group: "growth" },
   { id: "customers", label: "Hội viên", roles: ["CS_AGENT", "CS_MANAGER"], icon: IconCustomers, group: "growth" },
-  { id: "reports", label: "Báo cáo", roles: ["CS_MANAGER"], icon: IconReports, group: "growth" },
+  { id: "reports", label: "Báo cáo tháng", roles: ["CS_MANAGER"], icon: IconReports, group: "reports" },
   { id: "profile", label: "Tài khoản", roles: ["CS_AGENT", "CS_MANAGER", "CASHIER"], icon: IconProfile, group: "account" }
 ];
 
 const GROUP_LABELS = {
+  reports: "Báo cáo",
   ops: "Vận hành bán lẻ",
   growth: "CSKH & Khuyến mãi",
   account: "Hệ thống"
@@ -47,7 +49,7 @@ export function BackofficeShell({ user, onLogout, onNav, active, fullWidth = fal
     visibleItems.find(x => x.id === active) ||
     BACKOFFICE_NAV_ITEMS.find(x => x.id === active);
 
-  const grouped = ["ops", "growth", "account"]
+  const grouped = ["reports", "ops", "growth", "account"]
     .map(groupKey => ({
       key: groupKey,
       label: GROUP_LABELS[groupKey],

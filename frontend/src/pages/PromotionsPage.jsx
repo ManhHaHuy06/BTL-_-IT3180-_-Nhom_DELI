@@ -1,3 +1,5 @@
+import { usePageState } from "../lib/PageMemory";
+import { CopyPromotionCode, PromotionDetails, formatDiscountValue } from "../components/PromotionDetails";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { del, get, post, put } from "../lib/api";
 import {
@@ -13,6 +15,7 @@ import {
 import {
   IconCopy,
   IconEdit,
+  IconEye,
   IconPlus,
   IconPromotions,
   IconSearch,
@@ -33,18 +36,7 @@ import {
   useToast
 } from "../components/ui";
 
-function formatDiscountValue(promo) {
-  if (promo.promotion_type === "PERCENT") {
-    const cap = promo.max_discount_amount
-      ? ` (tối đa ${money(promo.max_discount_amount)})`
-      : "";
-    return `Giảm ${Number(promo.discount_value || 0)}%${cap}`;
-  }
-  if (promo.promotion_type === "FREE_SHIPPING") {
-    return "Miễn phí vận chuyển";
-  }
-  return `Giảm ${money(promo.discount_value)}`;
-}
+
 
 function toDatetimeLocal(value) {
   if (!value) return "";
@@ -55,9 +47,9 @@ export function PromotionsPage({ user }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [statusTab, setStatusTab] = useState("ALL");
-  const [typeFilter, setTypeFilter] = useState("ALL");
-  const [query, setQuery] = useState("");
+  const [statusTab, setStatusTab] = usePageState("PromotionsPage.statusTab", "ALL");
+  const [typeFilter, setTypeFilter] = usePageState("PromotionsPage.typeFilter", "ALL");
+  const [query, setQuery] = usePageState("PromotionsPage.query", "");
   const [editing, setEditing] = useState(null); // null | "create" | promo object
   const [confirmDeactivate, setConfirmDeactivate] = useState(null);
   const [deactivating, setDeactivating] = useState(false);
@@ -70,14 +62,14 @@ export function PromotionsPage({ user }) {
     try {
       setLoading(true);
       setError("");
-      const data = await get("/promotions");
+      const data = await get(isManager ? "/promotions" : "/promotions/available");
       setRows(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message || "Không thể tải danh sách khuyến mãi.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isManager]);
 
   useEffect(() => {
     load();
@@ -107,19 +99,27 @@ export function PromotionsPage({ user }) {
     }
   };
 
+  const [selectedPromo, setSelectedPromo] = useState(null);
+  const [offerTab, setOfferTab] = usePageState("PromotionsPage.offerTab", "MINE");
   // Customer Storefront Voucher View
   if (!isManager) {
-    const activePromos = rows.filter(p => p.status === "ACTIVE");
+    const mine = rows.filter(p => p.meets_tier);
+    const activePromos = offerTab === "MINE" ? mine : rows;
     return (
       <>
+        {selectedPromo && <PromotionDetails promo={selectedPromo} onClose={() => setSelectedPromo(null)} />}
         <div className="sf-catalog-head">
           <div>
             <h1 className="sf-catalog-heading">Ưu đãi &amp; Mã giảm giá</h1>
-            <span className="text-muted num" style={{ fontSize: "var(--text-xs)" }}>
-              {formatNumber(activePromos.length)} mã đang áp dụng tại siêu thị DELI
-            </span>
           </div>
         </div>
+
+        <TabsBar ariaLabel="Lọc ưu đãi" active={offerTab} onChange={setOfferTab}
+          tabs={[
+            { id: "MINE", label: "Ưu đãi của tôi", count: mine.length },
+            { id: "ALL", label: "Tất cả ưu đãi", count: rows.length }
+          ]}
+        />
 
         {loading ? (
           <Panel flush>
@@ -149,14 +149,13 @@ export function PromotionsPage({ user }) {
                     <span className="mono cell-primary" style={{ color: "var(--brand-700)" }}>
                       {p.promotion_code}
                     </span>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={() => copyCode(p.promotion_code)}
-                    >
-                      <IconCopy />
-                      Sao chép
-                    </Button>
+                    <div className="voucher-actions">
+                      <button type="button" className="voucher-detail" onClick={() => setSelectedPromo(p)}
+                        aria-label={`Xem chi tiết ${p.promotion_code}`} title="Xem chi tiết" aria-haspopup="dialog">
+                        <IconEye />
+                      </button>
+                      <CopyPromotionCode promo={p} />
+                    </div>
                   </div>
 
                   <div>
@@ -166,7 +165,9 @@ export function PromotionsPage({ user }) {
 
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     <Badge tone="brand">{formatDiscountValue(p)}</Badge>
-                    {tier && <Badge tone={tier.tone}>Hạng {tier.label}</Badge>}
+                    {tier && <Badge tone={p.meets_tier ? tier.tone : "warning"}>
+                      {p.meets_tier ? "Từ hạng " : "Chưa đủ hạng · Cần hạng "}{tier.label}
+                    </Badge>}
                   </div>
 
                   <div className="text-muted num" style={{ fontSize: "var(--text-xs)", marginTop: "auto" }}>

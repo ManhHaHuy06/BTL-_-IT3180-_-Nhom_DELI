@@ -1,7 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { usePageState } from "../lib/PageMemory";
+import { useOrderUpdates } from "../lib/useOrderUpdates";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { get, patch } from "../lib/api";
 import {
   DELIVERY_STATUS_META,
+  PAYMENT_STATUS_META,
   formatDateTime,
   formatNumber,
   money,
@@ -46,43 +49,37 @@ export function DeliveryPage() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("ACTIVE");
-  const [initializedFilter, setInitializedFilter] = useState(false);
+  const [filter, setFilter] = usePageState("DeliveryPage.filter", "ACTIVE");
   const [updatingId, setUpdatingId] = useState(null);
+  const [detailId, setDetailId] = useState(null);
   const [failModal, setFailModal] = useState(null);
   const [failReason, setFailReason] = useState("");
   const toast = useToast();
 
+  const version = useRef(0);
   const load = useCallback(async () => {
+    const current = ++version.current;
     try {
       setLoading(true);
       setError("");
       const data = await get("/delivery");
+      if (current !== version.current) return;
       const list = Array.isArray(data) ? data : [];
       setRows(list);
-      setInitializedFilter(prev => {
-        if (!prev) {
-          const hasActive = list.some(r =>
-            ["WAITING_ASSIGNMENT", "ASSIGNED", "PICKED_UP", "DELIVERING"].includes(
-              r.delivery_status
-            )
-          );
-          if (!hasActive && list.length > 0) {
-            setFilter("ALL");
-          }
-        }
-        return true;
-      });
+      setDetailId(id => list.some(row => row.order_id === id) ? id : null);
+
     } catch (err) {
-      setError(err.message || "Không thể tải danh sách đơn giao hàng.");
+      if (current === version.current) setError(err.message || "Không thể tải danh sách đơn giao hàng.");
     } finally {
-      setLoading(false);
+      if (current === version.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useOrderUpdates(true, load);
 
   const activeRows = useMemo(
     () =>
@@ -116,6 +113,7 @@ export function DeliveryPage() {
       await load();
     } catch (err) {
       toast.error(err.message || "Không thể cập nhật trạng thái giao hàng.");
+      await load();
     } finally {
       setUpdatingId(null);
     }
@@ -276,6 +274,10 @@ export function DeliveryPage() {
                     <Alert>{`Lý do sự cố: ${d.failure_reason}`}</Alert>
                   )}
 
+                  <Button fullWidth aria-haspopup="dialog" onClick={() => setDetailId(d.order_id)}>
+                    Xem chi tiết đơn hàng
+                  </Button>
+
                   <div className="task-amount-row">
                     <span className="text-secondary" style={{ fontSize: "var(--text-sm)" }}>
                       Giá trị đơn hàng
@@ -317,6 +319,10 @@ export function DeliveryPage() {
         </div>
       )}
 
+      {detailId && (
+        <DeliveryDetails delivery={rows.find(row => row.order_id === detailId)} onClose={() => setDetailId(null)} />
+      )}
+
       {failModal && (
         <Modal
           title={`Báo sự cố đơn ${failModal.order_code}`}
@@ -355,5 +361,62 @@ export function DeliveryPage() {
         </Modal>
       )}
     </>
+  );
+}
+
+function DeliveryDetails({ delivery, onClose }) {
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setError("");
+    get(`/orders/${delivery.order_id}`)
+      .then(data => { if (active) setDetail(data); })
+      .catch(err => { if (active) setError(err.message || "Không thể tải chi tiết đơn hàng."); });
+    return () => { active = false; };
+  }, [delivery]);
+
+  const order = detail?.order;
+  const payment = order && resolveStatusMeta(PAYMENT_STATUS_META, order.payment_status);
+  const status = resolveStatusMeta(DELIVERY_STATUS_META, delivery.delivery_status);
+  return (
+    <Modal title="Chi tiết đơn hàng" subtitle={delivery.order_code} onClose={onClose}>
+      {error ? <Alert>{error}</Alert> : !order ? <p role="status">Đang tải đơn hàng…</p> : (
+        <div className="delivery-details">
+          <div className="checkout-row">
+            <Badge tone={status.tone}>{status.label}</Badge>
+            <Badge tone={payment.tone}>{payment.label}</Badge>
+          </div>
+          <div>
+            <div className="text-secondary">Ngày đặt · {formatDateTime(order.created_at)}</div>
+            <strong>{order.recipient_name}</strong>
+            {order.recipient_phone && <> · <a href={`tel:${order.recipient_phone}`}>{order.recipient_phone}</a></>}
+            <div>{order.delivery_address}</div>
+          </div>
+          {order.note && <div className="checkout-contact"><strong>Ghi chú của khách</strong>{order.note}</div>}
+          {order.failure_reason && <Alert>{order.failure_reason}</Alert>}
+          <strong>Sản phẩm ({formatNumber(detail.items.reduce((sum, item) => sum + Number(item.quantity), 0))})</strong>
+          <div className="order-product-scroll" role="region" aria-label="Danh sách sản phẩm" tabIndex={0}>
+            {detail.items.map(item => (
+              <div className="checkout-row" key={item.order_item_id}>
+                <div>
+                  <div>{item.product_name_snapshot}</div>
+                  <span className="cell-sub">{item.quantity} × {money(item.unit_price)}</span>
+                </div>
+                <strong>{money(item.line_total)}</strong>
+              </div>
+            ))}
+          </div>
+          <div className="checkout-totals">
+            <div className="checkout-row">Tiền hàng <span>{money(order.subtotal_amount)}</span></div>
+            <div className="checkout-row">Phí giao hàng <span>{money(order.shipping_fee)}</span></div>
+            {Number(order.promotion_discount) > 0 && <div className="checkout-row">Khuyến mãi <span>−{money(order.promotion_discount)}</span></div>}
+            {Number(order.points_discount) > 0 && <div className="checkout-row">Giảm từ điểm <span>−{money(order.points_discount)}</span></div>}
+            <div className="checkout-row checkout-total"><strong>Tổng thanh toán</strong><strong>{money(order.total_amount)}</strong></div>
+          </div>
+          <Button fullWidth onClick={onClose}>Đóng</Button>
+        </div>
+      )}
+    </Modal>
   );
 }

@@ -1,5 +1,7 @@
+import { usePageState } from "../lib/PageMemory";
+import { AddAddressModal } from "../components/AddAddressModal";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { get, post } from "../lib/api";
+import { del, get, patch } from "../lib/api";
 import {
   formatDateTime,
   formatNumber,
@@ -18,14 +20,12 @@ import {
   IconWallet
 } from "../components/Icons";
 import {
-  Alert,
   Badge,
   Button,
+  ConfirmDialog,
   Drawer,
   EmptyState,
   ErrorState,
-  Field,
-  Modal,
   Panel,
   StatTile,
   TableSkeleton,
@@ -52,6 +52,8 @@ function CustomerMemberHub() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [removing, setRemoving] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [showAddAddress, setShowAddAddress] = useState(false);
   const toast = useToast();
 
@@ -72,6 +74,22 @@ function CustomerMemberHub() {
     load();
   }, [load]);
 
+  async function updateAddress(address, remove = false) {
+    if (busy) return;
+    setBusy(true);
+    const path = `/customers/me/addresses/${address.address_id}`;
+    try {
+      if (remove) await del(path);
+      else await patch(path + "/default", {});
+      setRemoving(null);
+      await load();
+      toast.success(remove ? "Đã xóa địa chỉ." : "Đã cập nhật địa chỉ mặc định.");
+    } catch (err) {
+      toast.error(err.message || "Không thể cập nhật sổ địa chỉ.");
+    } finally {
+      setBusy(false);
+    }
+  }
   if (loading && !data) {
     return (
       <Panel title="Thông tin hội viên" flush>
@@ -174,6 +192,16 @@ function CustomerMemberHub() {
                     </div>
                     <span className="cell-sub">{fullAddress}</span>
                   </div>
+                  <div className="address-actions">
+                    {!addr.is_default && (
+                      <Button size="sm" disabled={busy} onClick={() => updateAddress(addr)}>
+                        Đặt làm mặc định
+                      </Button>
+                    )}
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => setRemoving(addr)}>
+                      Xóa
+                    </Button>
+                  </div>
                 </div>
               );
             })}
@@ -181,10 +209,18 @@ function CustomerMemberHub() {
         )}
       </Panel>
 
+      {removing && (
+        <ConfirmDialog title="Xóa địa chỉ?" confirmLabel="Xóa địa chỉ" cancelLabel="Giữ lại"
+          description={`Bạn muốn xóa ${[removing.address_line, removing.ward, removing.district, removing.province].filter(Boolean).join(", ")}?${
+            removing.is_default && addresses.length > 1 ? " Địa chỉ lưu gần nhất còn lại sẽ trở thành mặc định." : ""
+          }`}
+          loading={busy} onClose={() => !busy && setRemoving(null)}
+          onConfirm={() => updateAddress(removing, true)} />
+      )}
+
       {showAddAddress && (
         <AddAddressModal
-          defaultName={data?.user?.full_name || ""}
-          defaultPhone={data?.user?.phone || ""}
+          firstAddress={!addresses.length}
           onClose={() => setShowAddAddress(false)}
           onSaved={() => {
             load();
@@ -196,149 +232,13 @@ function CustomerMemberHub() {
   );
 }
 
-function AddAddressModal({ defaultName, defaultPhone, onClose, onSaved }) {
-  const [form, setForm] = useState({
-    recipient_name: defaultName,
-    recipient_phone: defaultPhone,
-    address_line: "",
-    ward: "",
-    district: "",
-    province: "",
-    is_default: true
-  });
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-
-  const handleSubmit = async e => {
-    e.preventDefault();
-    setError("");
-    setSubmitting(true);
-    try {
-      await post("/customers/me/addresses", {
-        ...form,
-        recipient_name: form.recipient_name.trim(),
-        recipient_phone: form.recipient_phone.trim(),
-        address_line: form.address_line.trim(),
-        ward: form.ward.trim() || null,
-        district: form.district.trim() || null,
-        province: form.province.trim()
-      });
-      onSaved();
-      onClose();
-    } catch (err) {
-      setError(err.message || "Không thể lưu địa chỉ giao hàng.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <Modal title="Thêm địa chỉ giao hàng" onClose={onClose}>
-      <Alert>{error}</Alert>
-      <form onSubmit={handleSubmit}>
-        <div className="form-grid-2" style={{ marginBottom: "var(--space-4)" }}>
-          <Field label="Tên người nhận" htmlFor="addr-name" required>
-            <input
-              id="addr-name"
-              className="control"
-              required
-              value={form.recipient_name}
-              onChange={e => setForm({ ...form, recipient_name: e.target.value })}
-            />
-          </Field>
-          <Field label="Số điện thoại" htmlFor="addr-phone" required>
-            <input
-              id="addr-phone"
-              type="tel"
-              inputMode="tel"
-              className="control num"
-              required
-              value={form.recipient_phone}
-              onChange={e => setForm({ ...form, recipient_phone: e.target.value })}
-            />
-          </Field>
-        </div>
-
-        <Field label="Số nhà, tên đường" htmlFor="addr-line" required>
-          <input
-            id="addr-line"
-            className="control"
-            required
-            placeholder="Ví dụ: 123 Đường Nguyễn Huệ…"
-            value={form.address_line}
-            onChange={e => setForm({ ...form, address_line: e.target.value })}
-          />
-        </Field>
-
-        <div className="form-grid-2" style={{ marginBottom: "var(--space-4)" }}>
-          <Field label="Phường / Xã" htmlFor="addr-ward">
-            <input
-              id="addr-ward"
-              className="control"
-              placeholder="Bến Nghé…"
-              value={form.ward}
-              onChange={e => setForm({ ...form, ward: e.target.value })}
-            />
-          </Field>
-          <Field label="Quận / Huyện" htmlFor="addr-district">
-            <input
-              id="addr-district"
-              className="control"
-              placeholder="Quận 1…"
-              value={form.district}
-              onChange={e => setForm({ ...form, district: e.target.value })}
-            />
-          </Field>
-        </div>
-
-        <Field label="Tỉnh / Thành phố" htmlFor="addr-province" required>
-          <input
-            id="addr-province"
-            className="control"
-            required
-            placeholder="TP. Hồ Chí Minh…"
-            value={form.province}
-            onChange={e => setForm({ ...form, province: e.target.value })}
-          />
-        </Field>
-
-        <label
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 8,
-            fontSize: "var(--text-sm)",
-            cursor: "pointer"
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={form.is_default}
-            onChange={e => setForm({ ...form, is_default: e.target.checked })}
-          />
-          <span>Đặt làm địa chỉ mặc định</span>
-        </label>
-
-        <div className="form-actions">
-          <Button onClick={onClose} disabled={submitting}>
-            Hủy
-          </Button>
-          <Button type="submit" variant="primary" loading={submitting}>
-            {submitting ? "Đang lưu…" : "Lưu địa chỉ"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 /* ================================================================
    2. Backoffice Customer Directory (CS_AGENT / CS_MANAGER)
    ================================================================ */
 
 function StaffCustomersDirectory() {
-  const [query, setQuery] = useState("");
-  const [tierTab, setTierTab] = useState("ALL");
+  const [query, setQuery] = usePageState("CustomersPage.query", "");
+  const [tierTab, setTierTab] = usePageState("CustomersPage.tierTab", "ALL");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

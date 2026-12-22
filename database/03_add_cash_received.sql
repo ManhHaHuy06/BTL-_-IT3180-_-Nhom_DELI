@@ -1,0 +1,1 @@
+ALTER TABLE payments ADD COLUMN cash_received BIGINT UNSIGNED NULL AFTER amount;

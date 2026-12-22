@@ -212,9 +212,7 @@
   color: var(--brand-600);
 }
 
-.sf-nav-profile {
-  margin-left: auto;
-}
+.sf-mobile-nav .mobile-tab { min-width: 0; padding-inline: 1px; }
 
 .sf-main {
   width: 100%;

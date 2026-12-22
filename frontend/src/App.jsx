@@ -1,3 +1,5 @@
+import { PageMemory } from "./lib/PageMemory";
+import { InvoiceHistoryPage } from "./pages/InvoiceHistoryPage";
 import React, { useCallback, useEffect, useState } from "react";
 import { api, get } from "./lib/api";
 import { getUserRoles } from "./lib/format";
@@ -18,16 +20,17 @@ import { PosPage } from "./pages/PosPage";
 import { ProfilePage } from "./pages/ProfilePage";
 
 const ALL_ROUTE_META = [
-  { id: "dashboard", label: "Tổng quan", roles: ["CS_MANAGER"] },
+  { id: "dashboard", label: "Báo cáo ngày", roles: ["CS_MANAGER"] },
   { id: "products", label: "Sản phẩm", roles: ["CUSTOMER", "CS_MANAGER", "CS_AGENT", "CASHIER"] },
   { id: "cart", label: "Giỏ hàng", roles: ["CUSTOMER"] },
-  { id: "orders", label: "Đơn hàng", roles: ["CUSTOMER", "CS_MANAGER", "CS_AGENT", "CASHIER"] },
+  { id: "orders", label: "Đơn hàng", roles: ["CUSTOMER", "CS_MANAGER", "CS_AGENT"] },
   { id: "support", label: "CSKH & Hỗ trợ", roles: ["CUSTOMER", "CS_AGENT", "CS_MANAGER"] },
   { id: "customers", label: "Hội viên", roles: ["CUSTOMER", "CS_AGENT", "CS_MANAGER"] },
   { id: "promotions", label: "Khuyến mãi", roles: ["CUSTOMER", "CS_MANAGER"] },
   { id: "delivery", label: "Giao nhận", roles: ["DELIVERY_STAFF"] },
-  { id: "pos", label: "Bán tại quầy", roles: ["CASHIER", "CS_MANAGER"] },
-  { id: "reports", label: "Báo cáo", roles: ["CS_MANAGER"] },
+  { id: "pos", label: "Bán tại quầy", roles: ["CASHIER"] },
+  { id: "invoices", label: "Lịch sử hóa đơn", roles: ["CASHIER"] },
+  { id: "reports", label: "Báo cáo tháng", roles: ["CS_MANAGER"] },
   { id: "profile", label: "Tài khoản", roles: ["CUSTOMER", "CS_AGENT", "CS_MANAGER", "DELIVERY_STAFF", "CASHIER"] }
 ];
 
@@ -76,6 +79,17 @@ function useAuth() {
 function AppShell() {
   const { user, setUser, ready } = useAuth();
   const [active, setActive] = useState("");
+  const [supportTarget, setSupportTarget] = useState(null);
+
+  const showSupportTicket = (ticketId, draft = "") => {
+    setSupportTarget({ ticketId, draft });
+    setActive("support");
+  };
+
+  useEffect(() => {
+    if (active !== "support") setSupportTarget(null);
+  }, [active]);
+
   const [storeSearch, setStoreSearch] = useState("");
   const [cartSnapshot, setCartSnapshot] = useState({ items: [], total: 0 });
 
@@ -165,6 +179,7 @@ function AppShell() {
     window.history.replaceState(null, "", window.location.pathname);
     setActive("");
     setStoreSearch("");
+    setSupportTarget(null);
     setUser(null);
   };
 
@@ -185,7 +200,10 @@ function AppShell() {
   }
 
   if (!user) {
-    return <AuthPage onLogin={setUser} />;
+    return <AuthPage onLogin={account => {
+      if (getUserRoles(account).includes("DELIVERY_STAFF")) setActive("delivery");
+      setUser(account);
+    }} />;
   }
 
   const cartCount = cartSnapshot.items.reduce(
@@ -196,7 +214,7 @@ function AppShell() {
   const shellFamily = getShellFamily(roles);
 
   const pages = {
-    dashboard: <DashboardPage />,
+    dashboard: <DashboardPage key="day" mode="day" />,
     products: (
       <ProductsPage
         user={user}
@@ -206,21 +224,22 @@ function AppShell() {
       />
     ),
     cart: <CartPage onNavigate={setActive} onCartChange={refreshCart} />,
-    orders: <OrdersPage user={user} />,
-    support: <SupportPage user={user} />,
+    orders: <OrdersPage user={user} onOpenTicket={showSupportTicket} />,
+    support: <SupportPage user={user} initialTicketId={supportTarget?.ticketId} initialDraft={supportTarget?.draft} />,
     customers: <CustomersPage user={user} />,
     promotions: <PromotionsPage user={user} />,
     delivery: <DeliveryPage />,
-    pos: <PosPage />,
-    reports: <DashboardPage mode="reports" />,
+    invoices: <InvoiceHistoryPage />,
+    pos: <PosPage user={user} />,
+    reports: <DashboardPage key="month" mode="month" />,
     profile: <ProfilePage user={user} setUser={setUser} />
   };
 
-  const page = pages[active] || (
+  const page = <PageMemory key={user.user_id} route={active}>{pages[active] || (
     <Panel flush>
       <TableSkeleton rows={4} />
     </Panel>
-  );
+  )}</PageMemory>;
 
   if (shellFamily === "storefront") {
     return (

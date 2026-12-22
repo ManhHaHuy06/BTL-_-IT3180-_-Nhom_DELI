@@ -533,6 +533,11 @@ select.control {
   right: 4px;
 }
 
+/* Edge adds a second reveal button while typing. */
+.input-with-trail > input[type="password"]::-ms-reveal {
+  display: none;
+}
+
 .input-with-trail > .control {
   padding-right: 40px;
 }

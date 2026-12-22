@@ -1,6 +1,6 @@
 import React from "react";
 
-function Svg({ children, className = "", ...rest }) {
+function Svg({ children, className = "" }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -11,7 +11,6 @@ function Svg({ children, className = "", ...rest }) {
       strokeLinejoin="round"
       aria-hidden="true"
       className={className}
-      {...rest}
     >
       {children}
     </svg>

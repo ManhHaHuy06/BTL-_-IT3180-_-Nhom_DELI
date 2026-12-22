@@ -1,4 +1,4 @@
-const BASE = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+export const BASE = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
 export async function api(path, options = {}) {
     const token = localStorage.getItem("cskh_token");

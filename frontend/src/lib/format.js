@@ -52,7 +52,7 @@ export const ORDER_STATUS_META = {
   PENDING_PAYMENT: { label: "Chờ thanh toán", tone: "warning" },
   CONFIRMED: { label: "Đã xác nhận", tone: "info" },
   PREPARING: { label: "Đang chuẩn bị", tone: "info" },
-  READY_FOR_DELIVERY: { label: "Sẵn sàng giao", tone: "info" },
+  READY_FOR_DELIVERY: { label: "Chuẩn bị giao hàng", tone: "info" },
   DELIVERING: { label: "Đang giao hàng", tone: "info" },
   DELIVERED: { label: "Đã giao", tone: "success" },
   COMPLETED: { label: "Hoàn thành", tone: "success" },
@@ -79,7 +79,7 @@ export const DELIVERY_STATUS_META = {
 };
 
 export const TICKET_STATUS_META = {
-  OPEN: { label: "Mới mở", tone: "info" },
+  OPEN: { label: "Đang mở", tone: "info" },
   IN_PROGRESS: { label: "Đang xử lý", tone: "warning" },
   WAITING_CUSTOMER: { label: "Chờ khách hàng", tone: "warning" },
   RESOLVED: { label: "Đã giải quyết", tone: "success" },

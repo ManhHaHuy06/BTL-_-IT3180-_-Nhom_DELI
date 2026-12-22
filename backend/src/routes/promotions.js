@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { query } from "../db.js";
+import { meetsTier, withRemainingUses } from "../checkout.js";
+import { pool, query } from "../db.js";
 import {
     authenticate,
     requireRoles
@@ -10,6 +11,19 @@ import {
 } from "../utils/http.js";
 
 const r = Router();
+
+r.get("/available", authenticate, requireRoles("CUSTOMER"), asyncHandler(async (req, res) => {
+    const promos = await query(
+        "SELECT * FROM promotions WHERE status='ACTIVE' AND NOW() BETWEEN start_at AND end_at ORDER BY start_at DESC, promotion_id DESC"
+    );
+    res.set("Cache-Control", "private, no-store");
+    const [profile] = await query("SELECT membership_tier FROM customer_profiles WHERE customer_id=?", [req.user.user_id]);
+    const available = await withRemainingUses(pool, promos, req.user.user_id);
+    ok(res, available.map(p => ({
+        ...p,
+        meets_tier: meetsTier(profile?.membership_tier, p.member_tier_required)
+    })));
+}));
 
 r.get(
     "/",

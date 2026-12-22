@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { usePageState } from "../lib/PageMemory";
+import React, { useEffect, useState } from "react";
 import { get } from "../lib/api";
 import {
   formatNumber,
@@ -23,27 +24,48 @@ import {
   TableSkeleton
 } from "../components/ui";
 
-export function DashboardPage({ mode = "dashboard" }) {
+export function DashboardPage({ mode }) {
+  const monthly = mode === "month";
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  const current = monthly ? today.slice(0, 7) : today;
+  const [period, setPeriod] = usePageState("report." + mode, current);
+  const [revision, setRevision] = useState(0);
+  return (
+    <>
+      <div className="toolbar-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <label className="field-label" htmlFor="report-period">{monthly ? "Tháng báo cáo" : "Ngày báo cáo"}</label>
+          <input id="report-period" type={monthly ? "month" : "date"} className="control"
+            style={{ width: "auto" }} value={period} max={current}
+            onChange={e => setPeriod(e.target.value || current)} />
+          <Button size="sm" onClick={() => setPeriod(current)} disabled={period === current}>
+            {monthly ? "Tháng này" : "Hôm nay"}
+          </Button>
+        </div>
+        <Button size="sm" onClick={() => setRevision(n => n + 1)}>
+          <IconRefresh /> Làm mới
+        </Button>
+      </div>
+      <ReportResults key={period} mode={mode} period={period} revision={revision} />
+    </>
+  );
+}
+
+function ReportResults({ mode, period, revision }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const res = await get("/reports/dashboard");
-      setData(res);
-    } catch (err) {
-      setError(err.message || "Không thể tải dữ liệu báo cáo.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    load();
-  }, [load]);
+    let active = true;
+    setError("");
+    setLoading(true);
+    get(`/reports/period?${mode}=${encodeURIComponent(period)}`)
+      .then(result => { if (active) setData(result); })
+      .catch(err => { if (active) setError(err.message || "Không thể tải dữ liệu báo cáo."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [mode, period, revision, retry]);
 
   if (loading && !data) {
     return (
@@ -71,7 +93,7 @@ export function DashboardPage({ mode = "dashboard" }) {
   if (error) {
     return (
       <Panel>
-        <ErrorState message={error} onRetry={load} />
+        <ErrorState message={error} onRetry={() => setRetry(n => n + 1)} />
       </Panel>
     );
   }
@@ -85,26 +107,14 @@ export function DashboardPage({ mode = "dashboard" }) {
 
   return (
     <>
-      <div className="toolbar-bar">
-        <div className="text-secondary" style={{ fontSize: "var(--text-sm)" }}>
-          {mode === "reports"
-            ? "Báo cáo tổng hợp vận hành bán hàng, đơn hàng và hiệu suất CSKH."
-            : "Tình hình vận hành siêu thị và chăm sóc khách hàng theo thời gian thực."}
-        </div>
-        <Button size="sm" onClick={load} loading={loading}>
-          <IconRefresh />
-          Làm mới
-        </Button>
-      </div>
-
       <div className="stat-grid">
         <StatTile
-          label="Khách hàng hội viên"
+          label="Hội viên mới"
           value={formatNumber(data.kpi.customers)}
           icon={<IconCustomers />}
         />
         <StatTile
-          label="Tổng đơn hàng"
+          label="Đơn hàng đã tạo"
           value={formatNumber(data.kpi.orders)}
           icon={<IconOrders />}
         />
@@ -168,7 +178,7 @@ export function DashboardPage({ mode = "dashboard" }) {
 
         <Panel
           title="Hiệu suất nhân viên CSKH"
-          subtitle="Số lượng yêu cầu tiếp nhận, đã xử lý và điểm hài lòng"
+          subtitle="Tình trạng xử lý và đánh giá của các yêu cầu tạo trong kỳ"
           flush
         >
           {agents.length === 0 ? (
@@ -200,7 +210,7 @@ export function DashboardPage({ mode = "dashboard" }) {
                         <td className="col-num">{formatNumber(resolved)}</td>
                         <td className="col-num">{rate}%</td>
                         <td className="col-num">
-                          {Number(a.average_customer_rating || 0).toFixed(1)} / 5
+                          {a.average_customer_rating == null ? "—" : Number(a.average_customer_rating).toFixed(1) + " / 5"}
                         </td>
                       </tr>
                     );

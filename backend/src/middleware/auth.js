@@ -1,11 +1,7 @@
 import jwt from "jsonwebtoken";
 import { query } from "../db.js";
 
-export async function authenticate(req,res,next){
-  try {
-    const header=req.headers.authorization||"";
-    if(!header.startsWith("Bearer ")) return res.status(401).json({success:false,message:"Chưa đăng nhập"});
-    const token=header.slice(7);
+export async function userFromToken(token) {
     const payload=jwt.verify(token,process.env.JWT_SECRET);
     const rows=await query(`
       SELECT u.user_id,u.email,u.phone,u.full_name,u.avatar_url,u.status,
@@ -14,8 +10,19 @@ export async function authenticate(req,res,next){
       LEFT JOIN user_roles ur ON ur.user_id=u.user_id
       LEFT JOIN roles r ON r.role_id=ur.role_id
       WHERE u.user_id=? GROUP BY u.user_id`,[payload.user_id]);
-    if(!rows.length || rows[0].status!=="ACTIVE") return res.status(401).json({success:false,message:"Tài khoản không hợp lệ"});
-    req.user={...rows[0],roles:rows[0].roles?rows[0].roles.split(","):[]};
+    if (!rows.length || rows[0].status !== "ACTIVE") return null;
+    return { ...rows[0], roles: rows[0].roles?.split(",") || [], exp: payload.exp };
+}
+
+export async function authenticate(req,res,next){
+  try {
+    const header=req.headers.authorization||"";
+    if(!header.startsWith("Bearer ")) return res.status(401).json({success:false,message:"Chưa đăng nhập"});
+    const token=header.slice(7);
+    const user = await userFromToken(token);
+    if (!user) return res.status(401).json({success:false,message:"Tài khoản không hợp lệ"});
+    const { exp, ...profile } = user;
+    req.user = profile;
     next();
   } catch(e){ return res.status(401).json({success:false,message:"Phiên đăng nhập không hợp lệ hoặc đã hết hạn"}); }
 }

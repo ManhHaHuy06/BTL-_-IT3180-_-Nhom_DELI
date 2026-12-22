@@ -26,7 +26,8 @@ const MOBILE_TABS = [
   { id: "cart", label: "Giỏ hàng", icon: IconCart },
   { id: "orders", label: "Đơn hàng", icon: IconOrders },
   { id: "customers", label: "Hội viên", icon: IconCustomers },
-  { id: "support", label: "Hỗ trợ", icon: IconSupport }
+  { id: "support", label: "Hỗ trợ", icon: IconSupport },
+  { id: "profile", label: "Tài khoản", icon: IconProfile }
 ];
 
 export function StorefrontShell({
@@ -152,7 +153,7 @@ export function StorefrontShell({
             })}
             <button
               type="button"
-              className={`sf-nav-link sf-nav-profile ${active === "profile" ? "is-active" : ""}`}
+              className={`sf-nav-link ${active === "profile" ? "is-active" : ""}`}
               aria-current={active === "profile" ? "page" : undefined}
               onClick={() => onNav("profile")}
             >

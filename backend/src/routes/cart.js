@@ -1,3 +1,4 @@
+import { eligibleOffers, SHIPPING_FEE, POINT_VALUE, EARN_UNIT } from "../checkout.js";
 import { Router } from "express";
 import { query, pool } from "../db.js";
 import { authenticate } from "../middleware/auth.js";
@@ -53,14 +54,22 @@ r.get(
             [c.cart_id]
         );
 
-        ok(res, {
-            ...c,
-            items,
-            total: items.reduce(
-                (s, x) => s + Number(x.line_total),
-                0
-            )
-        });
+        const total = items.reduce((sum, item) => sum + Number(item.line_total), 0);
+        const data = { ...c, items, total };
+        if (req.query.checkout === "1") {
+            const [profile] = await query(
+                "SELECT customer_id, membership_tier, loyalty_points FROM customer_profiles WHERE customer_id=?",
+                [req.user.user_id]
+            );
+            data.checkout = {
+                offers: await eligibleOffers(pool, profile, items, total),
+                shipping: items.length ? SHIPPING_FEE : 0,
+                available: profile?.loyalty_points ?? 0,
+                pointValue: POINT_VALUE,
+                earnUnit: EARN_UNIT
+            };
+        }
+        ok(res, data);
     })
 );
 
@@ -146,6 +155,16 @@ r.put(
         );
     })
 );
+
+r.delete("/:cartId/items", asyncHandler(async (req, res) => {
+    await query(
+        `DELETE ci FROM cart_items ci
+         JOIN carts c ON c.cart_id=ci.cart_id
+         WHERE c.cart_id=? AND c.customer_id=? AND c.status='ACTIVE'`,
+        [req.params.cartId, req.user.user_id]
+    );
+    ok(res, null, "Đã làm trống giỏ hàng.");
+}));
 
 r.delete(
     "/items/:id",

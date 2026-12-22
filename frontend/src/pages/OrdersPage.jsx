@@ -1,4 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { usePageState } from "../lib/PageMemory";
+import { useOrderUpdates } from "../lib/useOrderUpdates";
+import { NewTicketModal } from "../components/NewTicketModal";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { OrderCancelReason } from "../components/OrderCancelReason";
 import { get, patch, post } from "../lib/api";
 import {
   CHANNEL_LABELS,
@@ -11,19 +15,80 @@ import {
   PAYMENT_STATUS_META,
   resolveStatusMeta
 } from "../lib/format";
-import { IconOrders, IconRefresh, IconSearch } from "../components/Icons";
+import { IconOrders, IconRefresh, IconSupport } from "../components/Icons";
 import {
   Badge,
   Button,
+  Modal,
   DeliveryStepTrack,
   Drawer,
   EmptyState,
   ErrorState,
+  Field,
   Panel,
   TableSkeleton,
-  TabsBar,
   useToast
 } from "../components/ui";
+
+const CANCEL_REASONS = [
+  "Tôi đặt nhầm sản phẩm hoặc số lượng",
+  "Tôi đã đặt trùng đơn hàng",
+  "Tôi muốn thay đổi địa chỉ giao hàng",
+  "Tôi muốn thay đổi phương thức thanh toán",
+  "Tôi muốn áp dụng mã giảm giá khác",
+  "Tôi không còn nhu cầu mua hàng"
+];
+
+function CancelOrderDialog({ order, busy, onClose, onConfirm }) {
+  const [choice, setChoice] = useState("");
+  const [customReason, setCustomReason] = useState("");
+  const reason = choice === "OTHER" ? customReason.trim() : choice;
+  return (
+    <Modal title="Hủy đơn hàng?" size="sm" onClose={() => !busy && onClose()}>
+      <form onSubmit={e => {
+        e.preventDefault();
+        if (reason && !busy) onConfirm(reason);
+      }}>
+        <p className="text-secondary" style={{ marginBottom: 16 }}>
+          Đơn <strong>{order.order_code}</strong> · {money(order.total_amount)}.
+          {Number(order.points_discount) > 0 && " Điểm đã dùng sẽ được hoàn lại."}
+          {" "}Hệ thống sẽ hoàn tiền demo và thu hồi điểm tích từ đơn này.
+        </p>
+        <Field label="Lý do hủy đơn" htmlFor="cancel-choice" required>
+          <select id="cancel-choice" className="control" autoFocus required disabled={busy}
+            value={choice} onChange={e => setChoice(e.target.value)}>
+            <option value="" disabled>Chọn lý do hủy đơn</option>
+            {CANCEL_REASONS.map(item => <option key={item} value={item}>{item}</option>)}
+            <option value="OTHER">Lý do khác</option>
+          </select>
+        </Field>
+        {choice === "OTHER" && (
+          <Field label="Lý do khác" htmlFor="cancel-reason" required hint={`${customReason.length}/255 ký tự`}>
+            <textarea id="cancel-reason" className="control" rows={3} required
+              maxLength={255} value={customReason} disabled={busy}
+              placeholder="Nhập lý do bạn muốn hủy đơn hàng…"
+              onChange={e => setCustomReason(e.target.value)} />
+          </Field>
+        )}
+        <div className="form-actions">
+          <Button disabled={busy} onClick={onClose}>Giữ đơn hàng</Button>
+          <Button type="submit" className="order-cancel" variant="danger" loading={busy}
+            disabled={!reason || busy}>Xác nhận hủy đơn</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function canCancelOrder(order, delivery = order) {
+  return order.order_channel === "ONLINE" && order.payment_status === "PAID" &&
+    order.order_status === "READY_FOR_DELIVERY" && delivery?.delivery_status === "ASSIGNED" && !delivery.picked_up_at;
+}
+
+function awaitingPayment(order) {
+  return order.order_channel === "ONLINE" && order.order_status === "PENDING_PAYMENT" &&
+    ["PENDING", "UNPAID"].includes(order.payment_status);
+}
 
 function nextDeliveryStatus(delivery) {
   if (delivery?.delivery_status === "ASSIGNED") return "PICKED_UP";
@@ -39,16 +104,72 @@ function deliveryActionLabel(delivery) {
   return null;
 }
 
-export function OrdersPage({ user }) {
+const emptyFilters = { code: "", buyer: "", date: "", hour: "", status: "", channel: "" };
+
+function OrderFilters({ filters, onChange, isCustomer }) {
+  const bind = key => ({
+    id: "order-" + key,
+    className: "control",
+    value: filters[key],
+    onChange: e => onChange({ ...filters, [key]: e.target.value })
+  });
+
+  return (
+    <div className={isCustomer ? "order-filters order-filters-customer" : "order-filters"}>
+      <Field label="Mã đơn hàng" htmlFor="order-code">
+        <input {...bind("code")} type="search" placeholder="Nhập mã đơn hàng" />
+      </Field>
+      {!isCustomer && (
+        <Field label="Khách hàng" htmlFor="order-buyer">
+          <input {...bind("buyer")} type="search" placeholder="Số điện thoại hoặc họ tên" />
+        </Field>
+      )}
+      <Field label="Ngày mua" htmlFor="order-date">
+        <input {...bind("date")} type="date" />
+      </Field>
+      <Field label="Giờ mua" htmlFor="order-hour">
+        <select {...bind("hour")}>
+          <option value="">Tất cả khung giờ</option>
+          {Array.from({ length: 24 }, (_, i) => {
+            const hour = String(i).padStart(2, "0");
+            return <option key={hour} value={hour}>{hour}:00 – {hour}:59</option>;
+          })}
+        </select>
+      </Field>
+      <Field label="Trạng thái" htmlFor="order-status">
+        <select {...bind("status")}>
+          <option value="">Tất cả trạng thái</option>
+          {Object.entries(ORDER_STATUS_META).map(([value, meta]) => (
+            <option key={value} value={value}>{meta.label}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Kênh bán" htmlFor="order-channel">
+        <select {...bind("channel")}>
+          <option value="">Tất cả kênh bán</option>
+          <option value="ONLINE">Trực tuyến (Online)</option>
+          <option value="POS">Tại quầy (POS)</option>
+        </select>
+      </Field>
+    </div>
+  );
+}
+
+export function OrdersPage({ user, onOpenTicket }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [channelFilter, setChannelFilter] = useState("ALL");
-  const [query, setQuery] = useState("");
+  const [filters, setFilters] = usePageState("OrdersPage.filters", emptyFilters);
+  const [page, setPage] = usePageState("OrdersPage.page", 1);
+  const [pagination, setPagination] = useState({ total: 0, pageSize: 50 });
+  const requestId = useRef(0);
   const [selected, setSelected] = useState(null);
   const [loadingDetailId, setLoadingDetailId] = useState(null);
   const [updating, setUpdating] = useState(false);
+  const [checkingSupport, setCheckingSupport] = useState(false);
+  const [supportOrder, setSupportOrder] = useState(null);
+  const [cancelOrder, setCancelOrder] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
   const [paying, setPaying] = useState(false);
   const [staffList, setStaffList] = useState([]);
   const [assignStaffId, setAssignStaffId] = useState("");
@@ -61,20 +182,34 @@ export function OrdersPage({ user }) {
   const isManager = roles.includes("CS_MANAGER");
 
   const load = useCallback(async () => {
+    const id = ++requestId.current;
     try {
       setLoading(true);
       setError("");
-      const data = await get("/orders");
-      setRows(Array.isArray(data) ? data : []);
+      const params = new URLSearchParams({ page });
+      for (const [key, value] of Object.entries(filters)) {
+        if (value.trim()) params.set(key, value.trim());
+      }
+      const data = await get(`/orders?${params}`);
+      if (id !== requestId.current) return;
+      setRows(data.items);
+      setPagination({ total: data.total, pageSize: data.pageSize });
     } catch (err) {
-      setError(err.message || "Không thể tải danh sách đơn hàng.");
+      if (id === requestId.current) setError(err.message || "Không thể tải danh sách đơn hàng.");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [filters, page]);
 
   useEffect(() => {
-    load();
+    const timer = setTimeout(load, filters.code || filters.buyer ? 200 : 0);
+    return () => {
+      clearTimeout(timer);
+      requestId.current++;
+    };
+  }, [load]);
+
+  useEffect(() => {
     if (isManager) {
       get("/delivery/staff")
         .then(list => {
@@ -84,63 +219,32 @@ export function OrdersPage({ user }) {
         })
         .catch(() => {});
     }
-  }, [load, isManager]);
+  }, [isManager]);
 
-  const counts = useMemo(() => {
-    const pending = rows.filter(o => o.order_status === "PENDING_PAYMENT").length;
-    const progress = rows.filter(o =>
-      ["CONFIRMED", "PREPARING", "READY_FOR_DELIVERY", "DELIVERING"].includes(o.order_status)
-    ).length;
-    const done = rows.filter(o => ["DELIVERED", "COMPLETED"].includes(o.order_status)).length;
-    const cancelled = rows.filter(o =>
-      ["CANCELLED", "DELIVERY_FAILED"].includes(o.order_status)
-    ).length;
-    return { all: rows.length, pending, progress, done, cancelled };
-  }, [rows]);
-
-  const tabs = [
-    { id: "ALL", label: "Tất cả", count: counts.all },
-    { id: "PENDING_PAYMENT", label: "Chờ thanh toán", count: counts.pending },
-    { id: "IN_PROGRESS", label: "Đang xử lý & giao", count: counts.progress },
-    { id: "DONE", label: "Hoàn thành", count: counts.done },
-    { id: "CANCELLED", label: "Đã hủy / Lỗi", count: counts.cancelled }
-  ];
-
-  const filteredRows = useMemo(() => {
-    const kw = query.trim().toLowerCase();
-    return rows.filter(o => {
-      if (statusFilter === "PENDING_PAYMENT" && o.order_status !== "PENDING_PAYMENT") return false;
-      if (
-        statusFilter === "IN_PROGRESS" &&
-        !["CONFIRMED", "PREPARING", "READY_FOR_DELIVERY", "DELIVERING"].includes(o.order_status)
-      ) {
-        return false;
+  const detailVersion = useRef(0);
+  useOrderUpdates(isCustomer, async orderId => {
+    load();
+    const id = selected?.order.order_id ?? cancelOrder?.order_id ?? loadingDetailId;
+    if (!id || (orderId && orderId !== id)) return;
+    const version = ++detailVersion.current;
+    try {
+      const detail = await get(`/orders/${id}`);
+      if (version !== detailVersion.current) return;
+      setSelected(prev => prev?.order.order_id === id || loadingDetailId === id ? detail : prev);
+      if (!canCancelOrder(detail.order, detail.delivery)) {
+        setCancelOrder(prev => prev?.order_id === id ? null : prev);
       }
-      if (statusFilter === "DONE" && !["DELIVERED", "COMPLETED"].includes(o.order_status)) {
-        return false;
-      }
-      if (
-        statusFilter === "CANCELLED" &&
-        !["CANCELLED", "DELIVERY_FAILED"].includes(o.order_status)
-      ) {
-        return false;
-      }
-      if (channelFilter !== "ALL" && o.order_channel !== channelFilter) return false;
-      if (kw) {
-        const hay = `${o.order_code || ""} ${o.customer_name || ""} ${o.recipient_name || ""} ${
-          o.recipient_phone || ""
-        }`.toLowerCase();
-        if (!hay.includes(kw)) return false;
-      }
-      return true;
-    });
-  }, [rows, statusFilter, channelFilter, query]);
+    } catch (err) {
+      toast.error(err.message || "Không thể đồng bộ đơn hàng.");
+    }
+  });
 
   const openDetail = async orderId => {
+    const version = ++detailVersion.current;
     try {
       setLoadingDetailId(orderId);
       const detail = await get(`/orders/${orderId}`);
-      setSelected(detail);
+      if (version === detailVersion.current) setSelected(detail);
     } catch (err) {
       toast.error(err.message || "Không thể tải chi tiết đơn hàng.");
     } finally {
@@ -185,6 +289,38 @@ export function OrdersPage({ user }) {
     }
   };
 
+  const handleSupport = async () => {
+    if (checkingSupport || !selected) return;
+    const { order } = selected;
+    setCheckingSupport(true);
+    try {
+      const active = await get(`/support/orders/${order.order_id}/active-ticket`);
+      if (active) onOpenTicket(active.ticket_id);
+      else setSupportOrder(order);
+    } catch (err) {
+      toast.error(err.message || "Không thể kiểm tra yêu cầu hỗ trợ. Vui lòng thử lại.");
+    } finally {
+      setCheckingSupport(false);
+    }
+  };
+
+  const handleCancel = async reason => {
+    if (!cancelOrder || cancelling || paying) return;
+    setCancelling(true);
+    try {
+      const result = await post(`/orders/${cancelOrder.order_id}/cancel`, { cancel_reason: reason });
+      const refund = result.refunded_points ? ` Đã hoàn ${formatNumber(result.refunded_points)} điểm.` : "";
+      toast.success(`Đã hủy và hoàn tiền demo cho đơn ${cancelOrder.order_code}.${refund}`);
+    } catch (err) {
+      toast.error(err.message || "Không thể hủy đơn hàng.");
+    } finally {
+      setCancelling(false);
+      setCancelOrder(null);
+      setSelected(null);
+      await load();
+    }
+  };
+
   const handlePayDemo = async () => {
     if (!selected?.order?.order_id) return;
     try {
@@ -204,88 +340,41 @@ export function OrdersPage({ user }) {
     <>
       <Panel
         title={isCustomer ? "Đơn hàng của tôi" : "Quản lý đơn hàng"}
-        subtitle={`${formatNumber(filteredRows.length)} đơn hàng`}
+        subtitle={`${formatNumber(pagination.total)} đơn hàng`}
         action={
-          <Button size="sm" onClick={load} loading={loading}>
-            <IconRefresh />
-            Làm mới
-          </Button>
+          <div className="order-actions">
+            {Object.values(filters).some(Boolean) && (
+              <Button size="sm" variant="ghost" onClick={() => {
+                setFilters(emptyFilters);
+                setPage(1);
+              }}>Xóa lọc</Button>
+            )}
+            <Button size="sm" onClick={load} loading={loading}>
+              <IconRefresh />
+              Làm mới
+            </Button>
+          </div>
         }
         flush
       >
         <div className="index-toolbar">
-          <TabsBar
-            tabs={tabs}
-            active={statusFilter}
-            onChange={setStatusFilter}
-            ariaLabel="Lọc theo trạng thái đơn hàng"
-          />
-
-          <div className="index-filters-row">
-            <div className="index-filters-left">
-              <div className="input-with-icon index-search">
-                <IconSearch className="input-lead-icon" />
-                <label htmlFor="order-search" className="sr-only">
-                  Tìm mã đơn hoặc tên khách hàng
-                </label>
-                <input
-                  id="order-search"
-                  type="search"
-                  className="control"
-                  style={{ minHeight: 36 }}
-                  placeholder="Tìm mã đơn, khách hàng, SĐT…"
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                />
-              </div>
-
-              {!isCustomer && (
-                <>
-                  <label htmlFor="order-channel" className="sr-only">
-                    Lọc kênh bán
-                  </label>
-                  <select
-                    id="order-channel"
-                    className="control index-select"
-                    value={channelFilter}
-                    onChange={e => setChannelFilter(e.target.value)}
-                  >
-                    <option value="ALL">Tất cả kênh bán</option>
-                    <option value="ONLINE">Trực tuyến (Online)</option>
-                    <option value="POS">Tại quầy (POS)</option>
-                  </select>
-                </>
-              )}
-
-              {(query || channelFilter !== "ALL" || statusFilter !== "ALL") && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setQuery("");
-                    setChannelFilter("ALL");
-                    setStatusFilter("ALL");
-                  }}
-                >
-                  Xóa lọc
-                </Button>
-              )}
-            </div>
-          </div>
+          <OrderFilters isCustomer={isCustomer} filters={filters} onChange={next => {
+            setFilters(next);
+            setPage(1);
+          }} />
         </div>
-
         {loading && rows.length === 0 ? (
           <TableSkeleton rows={5} />
         ) : error ? (
           <ErrorState message={error} onRetry={load} />
-        ) : filteredRows.length === 0 ? (
+        ) : rows.length === 0 ? (
           <EmptyState
             icon={<IconOrders />}
             title="Chưa có đơn hàng phù hợp"
             description={
-              rows.length === 0
+              !Object.values(filters).some(Boolean)
                 ? "Các đơn hàng mới sẽ xuất hiện tại đây."
-                : "Thử thay đổi bộ lọc trạng thái, kênh bán hoặc từ khóa tìm kiếm."
+                : "Thử thay đổi điều kiện tìm kiếm hoặc xóa bộ lọc."
             }
           />
         ) : (
@@ -304,7 +393,7 @@ export function OrdersPage({ user }) {
                 </tr>
               </thead>
               <tbody>
-                {filteredRows.map(o => {
+                {rows.map(o => {
                   const orderMeta = resolveStatusMeta(ORDER_STATUS_META, o.order_status);
                   const payMeta = resolveStatusMeta(PAYMENT_STATUS_META, o.payment_status);
                   return (
@@ -320,8 +409,8 @@ export function OrdersPage({ user }) {
                           <span className="cell-primary">
                             {o.customer_name || o.recipient_name || "Khách lẻ"}
                           </span>
-                          {o.recipient_phone && (
-                            <span className="cell-sub num">{o.recipient_phone}</span>
+                          {(o.recipient_phone || o.customer_phone) && (
+                            <span className="cell-sub num">{o.recipient_phone || o.customer_phone}</span>
                           )}
                         </td>
                       )}
@@ -338,6 +427,12 @@ export function OrdersPage({ user }) {
                       </td>
                       <td className="col-num cell-primary">{money(o.total_amount)}</td>
                       <td className="col-actions">
+                        {isCustomer && canCancelOrder(o) && (
+                          <Button size="sm" variant="danger" className="order-cancel"
+                            disabled={!!loadingDetailId || cancelling} onClick={() => setCancelOrder(o)}>
+                            Hủy đơn
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           loading={loadingDetailId === o.order_id}
@@ -353,6 +448,14 @@ export function OrdersPage({ user }) {
             </table>
           </div>
         )}
+        {pagination.total > pagination.pageSize && (
+          <div className="order-pagination">
+            <Button size="sm" disabled={loading || page === 1} onClick={() => setPage(page - 1)}>Trang trước</Button>
+            <span>Trang {page} / {Math.ceil(pagination.total / pagination.pageSize)}</span>
+            <Button size="sm" disabled={loading || page * pagination.pageSize >= pagination.total}
+              onClick={() => setPage(page + 1)}>Trang sau</Button>
+          </div>
+        )}
       </Panel>
 
       {selected && (
@@ -361,7 +464,7 @@ export function OrdersPage({ user }) {
           subtitle={`${CHANNEL_LABELS[selected.order.order_channel] || selected.order.order_channel} · ${formatDateTime(
             selected.order.created_at
           )}`}
-          onClose={() => setSelected(null)}
+          onClose={() => !checkingSupport && !supportOrder && !cancelOrder && !paying && setSelected(null)}
         >
           <div className="detail-kv-grid">
             <div>
@@ -392,6 +495,12 @@ export function OrdersPage({ user }) {
                   {resolveStatusMeta(ORDER_STATUS_META, selected.order.order_status).label}
                 </Badge>
               </div>
+              <OrderCancelReason order={selected.order} />
+              {selected.order.order_status === "DELIVERY_FAILED" && (
+                <p className="order-failure-reason">
+                  <strong>Lý do</strong> · {selected.delivery?.failure_reason?.trim() || "Chưa ghi nhận lý do giao hàng thất bại."}
+                </p>
+              )}
             </div>
             <div>
               <span className="detail-kv-label">Thanh toán</span>
@@ -405,7 +514,7 @@ export function OrdersPage({ user }) {
             </div>
           </div>
 
-          {selected.delivery && (
+          {selected.delivery && selected.delivery.delivery_status !== "CANCELLED" && (
             <div style={{ marginBottom: "var(--space-4)" }}>
               <div className="detail-section-title" style={{ marginTop: 0 }}>
                 Tiến độ giao nhận{" "}
@@ -454,7 +563,7 @@ export function OrdersPage({ user }) {
             )}
 
           <div className="detail-section-title">Chi tiết mặt hàng</div>
-          <div className="table-scroll">
+          <div className="table-scroll order-product-scroll" role="region" aria-label="Danh sách sản phẩm" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -517,16 +626,40 @@ export function OrdersPage({ user }) {
                   </Button>
                 )}
 
-              {isCustomer && selected.order.payment_status === "PENDING" && (
-                <Button variant="primary" loading={paying} onClick={handlePayDemo}>
+              {isCustomer && (
+                <Button loading={checkingSupport} disabled={paying || cancelling} onClick={handleSupport}>
+                  <IconSupport /> Yêu cầu hỗ trợ
+                </Button>
+              )}
+              {isCustomer && canCancelOrder(selected.order, selected.delivery) && (
+                <Button variant="danger" className="order-cancel" disabled={paying || cancelling || checkingSupport}
+                  onClick={() => setCancelOrder(selected.order)}>Hủy đơn</Button>
+              )}
+              {isCustomer && awaitingPayment(selected.order) && (
+                <Button variant="primary" loading={paying} disabled={checkingSupport} onClick={handlePayDemo}>
                   {paying ? "Đang thanh toán…" : "Thanh toán demo"}
                 </Button>
               )}
 
-              <Button onClick={() => setSelected(null)}>Đóng</Button>
+              <Button disabled={paying || checkingSupport} onClick={() => setSelected(null)}>Đóng</Button>
             </div>
           </div>
         </Drawer>
+      )}
+      {supportOrder && (
+        <NewTicketModal
+          initialOrder={supportOrder}
+          onClose={() => setSupportOrder(null)}
+          onCreated={(ticketId, draft, existing) => {
+            if (!existing) toast.success(`Đã gửi yêu cầu hỗ trợ cho đơn ${supportOrder.order_code}.`);
+            onOpenTicket(ticketId, draft);
+          }}
+        />
+      )}
+      {cancelOrder && (
+        <CancelOrderDialog order={cancelOrder} busy={cancelling}
+          onClose={() => setCancelOrder(null)} onConfirm={handleCancel}
+        />
       )}
     </>
   );

@@ -1,6 +1,6 @@
 -- ================================================================
 -- DU LIEU MAU CHO DATABASE HT_QUAN_LY_CSKH
--- Chay file HT_QUAN_LY_CSKH.sql truoc khi chay file nay.
+-- Chay file 01_schema.sql truoc khi chay file nay.
 -- Du lieu nay danh cho moi truong hoc tap/phat trien.
 -- ================================================================
 
@@ -10,16 +10,18 @@ START TRANSACTION;
 -- Hash bcrypt mau ben duoi dung cho chuoi mat khau "password".
 -- Chi dung trong moi truong hoc tap; hay tao hash moi bang backend truoc khi dua len production.
 INSERT INTO users (email, phone, password_hash, full_name, status) VALUES
-    ('quanly.cskh@example.com', '0901000001', '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Nguyen Thi Minh Anh', 'ACTIVE'),
-    ('cskh.lan@example.com',    '0901000002', '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Tran Thi Lan', 'ACTIVE'),
-    ('shipper.nam@example.com', '0901000003', '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Le Van Nam', 'ACTIVE'),
-    ('thungan.hoa@example.com', '0901000004', '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Pham Thi Hoa', 'ACTIVE'),
-    ('nguyen.van.an@example.com', '0902000001', '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Nguyen Van An', 'ACTIVE'),
-    ('tran.thi.binh@example.com', '0902000002', '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Tran Thi Binh', 'ACTIVE'),
-    ('le.quang.huy@example.com',  '0902000003', '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Le Quang Huy', 'ACTIVE');
+    ('quanly.cskh@example.com', '0901000001', '$2b$10$lmOdW4DAcF6sGoCm7x3wBOb/mNpee6sr1c6j8LtTIrxLy/BDunA7S', 'Nguyen Thi Minh Anh', 'ACTIVE'),
+    ('cskh.lan@example.com',    '0901000002', '$2b$10$WMpXgVeuYfm/9buS27TuuuF/rlZZthZ9vOWsfrw36k/TDgaTZYW0m', 'Tran Thi Lan', 'ACTIVE'),
+    ('shipper.nam@example.com', '0901000003', '$2b$10$ufzHTKNXNGmpxJTsrtongenN2lPXuX9gPyH5j8SByFg6pYv0NKHna', 'Le Van Nam', 'ACTIVE'),
+    ('thungan.hoa@example.com', '0901000004', '$2b$10$Hqb8Qj0/28vT62tFRQeiiuhvYIgqfLwB3Kc9kYU8A8LlrzN9q5gqq', 'Pham Thi Hoa', 'ACTIVE'),
+    ('nguyen.van.an@example.com', '0902000001', '$2b$10$6PY5Pr8pvTuMOiKGkzXHVOOnCCrlNkIXF2gvN/2IC52vX8yB8o8hy', 'Nguyen Van An', 'ACTIVE'),
+    ('tran.thi.binh@example.com', '0902000002', '$2b$10$.6JbkC6HYhJZzMdQuWWh5ulfyuve687H78Z7psCCX6ddz5caOnTDK', 'Tran Thi Binh', 'ACTIVE'),
+    ('le.quang.huy@example.com',  '0902000003', '$2b$10$tjW52Q3KBp1VlenYr52eQ.2oF1gXpAIk9gioB8goU4uyHMQBhaxiy', 'Le Quang Huy', 'ACTIVE'),
+    ('cskh.mai@example.com', NULL, '$2b$10$Tkw3wyNxGxACcwAL4f.9ru8U27y2skcSIlVAVmyvV.b8KOiVU1XzG', 'Nguyễn Thị Mai', 'ACTIVE');
 
 SET @manager_id = (SELECT user_id FROM users WHERE email = 'quanly.cskh@example.com');
 SET @agent_id = (SELECT user_id FROM users WHERE email = 'cskh.lan@example.com');
+SET @mai_id = (SELECT user_id FROM users WHERE email = 'cskh.mai@example.com');
 SET @shipper_id = (SELECT user_id FROM users WHERE email = 'shipper.nam@example.com');
 SET @cashier_id = (SELECT user_id FROM users WHERE email = 'thungan.hoa@example.com');
 SET @customer_an_id = (SELECT user_id FROM users WHERE email = 'nguyen.van.an@example.com');
@@ -29,6 +31,7 @@ SET @customer_huy_id = (SELECT user_id FROM users WHERE email = 'le.quang.huy@ex
 INSERT INTO user_roles (user_id, role_id)
 SELECT @manager_id, role_id FROM roles WHERE role_code = 'CS_MANAGER'
 UNION ALL SELECT @agent_id, role_id FROM roles WHERE role_code = 'CS_AGENT'
+UNION ALL SELECT @mai_id, role_id FROM roles WHERE role_code = 'CS_AGENT'
 UNION ALL SELECT @shipper_id, role_id FROM roles WHERE role_code = 'DELIVERY_STAFF'
 UNION ALL SELECT @cashier_id, role_id FROM roles WHERE role_code = 'CASHIER'
 UNION ALL SELECT @customer_an_id, role_id FROM roles WHERE role_code = 'CUSTOMER'
@@ -247,3 +250,15 @@ COMMIT;
 -- SELECT * FROM vw_customer_purchase_summary;
 -- SELECT * FROM vw_product_review_summary;
 -- SELECT * FROM vw_cskh_agent_performance;
+
+-- Initialize existing conversations once, without marking new messages as read.
+INSERT IGNORE INTO ticket_reads (ticket_id, staff_id, last_message_id)
+SELECT t.ticket_id, staff.user_id, MAX(m.message_id)
+FROM support_tickets t
+JOIN support_messages m ON m.ticket_id = t.ticket_id
+CROSS JOIN (
+    SELECT DISTINCT ur.user_id FROM user_roles ur JOIN roles r ON r.role_id = ur.role_id
+    WHERE r.role_code IN ('CS_AGENT', 'CS_MANAGER')
+) staff
+WHERE m.read_at IS NOT NULL OR (m.sender_id <> t.customer_id AND m.message_type <> 'SYSTEM')
+GROUP BY t.ticket_id, staff.user_id;
