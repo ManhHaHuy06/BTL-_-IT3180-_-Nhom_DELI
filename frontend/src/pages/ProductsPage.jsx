@@ -3,6 +3,7 @@ import { PromotionDetails } from "../components/PromotionDetails";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { del, get, post, put } from "../lib/api";
 import { formatNumber, getUserRoles, money } from "../lib/format";
+import { getProductImageCandidates } from "../lib/productImages";
 import {
   IconCart,
   IconEdit,
@@ -24,6 +25,7 @@ import {
   ProductCategoryVisual,
   TableSkeleton,
   TabsBar,
+  getCategoryVisualConfig,
   useToast
 } from "../components/ui";
 
@@ -31,7 +33,8 @@ export function ProductsPage({
   user,
   externalQuery,
   cartItems = [],
-  onCartChange
+  onCartChange,
+  onNavigate
 }) {
   const roles = getUserRoles(user);
   const isStaff =
@@ -49,6 +52,7 @@ export function ProductsPage({
       externalQuery={externalQuery}
       cartItems={cartItems}
       onCartChange={onCartChange}
+      onNavigate={onNavigate}
     />
   );
 }
@@ -57,10 +61,85 @@ export function ProductsPage({
    1. Client Supermarket Storefront Catalog (Bách Hóa Xanh / Medusa)
    ================================================================ */
 
+function StorefrontProductMedia({ product }) {
+  const candidates = useMemo(
+    () => getProductImageCandidates(product),
+    [product.image_url, product.sku, product.product_name]
+  );
+  const [candidateIdx, setCandidateIdx] = useState(0);
+
+  useEffect(() => {
+    setCandidateIdx(0);
+  }, [product.product_id, product.image_url, product.sku, product.product_name]);
+
+  const { tone } = getCategoryVisualConfig(product.category_name);
+  const src = candidates[candidateIdx];
+
+  if (!src) {
+    return <ProductCategoryVisual product={{ ...product, image_url: "" }} />;
+  }
+
+  return (
+    <div className={`sf-product-stage cat-tone-${tone}`}>
+      <img
+        src={src}
+        alt={product.product_name}
+        className="sf-product-img"
+        loading="lazy"
+        decoding="async"
+        onError={() => setCandidateIdx(idx => idx + 1)}
+      />
+      {product.unit && <span className="sf-unit-badge">{product.unit}</span>}
+    </div>
+  );
+}
+
+function BannerGroceryIllustration() {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (!imgFailed) {
+    return (
+      <img
+        src="/images/banner-grocery-bag.png"
+        alt=""
+        className="sf-promo-banner-img"
+        loading="lazy"
+        decoding="async"
+        onError={() => setImgFailed(true)}
+      />
+    );
+  }
+
+  return (
+    <svg
+      className="sf-promo-banner-svg"
+      viewBox="0 0 120 120"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <rect x="64" y="18" width="18" height="36" rx="4" fill="#38BDF8" />
+      <rect x="68" y="12" width="10" height="8" rx="2" fill="#E0F2FE" />
+      <ellipse cx="42" cy="40" rx="14" ry="18" transform="rotate(-18 42 40)" fill="#F59E0B" />
+      <circle cx="54" cy="48" r="11" fill="#22C55E" />
+      <circle cx="76" cy="50" r="10" fill="#EF4444" />
+      <path d="M24 52h72l-6 54a6 6 0 0 1-6 5H36a6 6 0 0 1-6-5l-6-54Z" fill="#D4A373" />
+      <path d="M24 52h72l-2 10H26l-2-10Z" fill="#C48F5C" />
+      <path
+        d="M46 64c0 12 6 20 14 20s14-8 14-20"
+        stroke="#8B5E34"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function CustomerStorefrontCatalog({
   externalQuery = "",
   cartItems = [],
-  onCartChange
+  onCartChange,
+  onNavigate
 }) {
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -101,7 +180,7 @@ function CustomerStorefrontCatalog({
     get("/promotions/available")
       .then(data =>
         setPromos(
-          Array.isArray(data) ? data.slice(0, 4) : []
+          Array.isArray(data) ? data : []
         )
       )
       .catch(() => {});
@@ -166,9 +245,34 @@ function CustomerStorefrontCatalog({
 
   const [selectedPromo, setSelectedPromo] = useState(null);
 
+  const marqueeGroup = useMemo(() => {
+    if (promos.length === 0) return [];
+    const repeat = Math.max(2, Math.ceil(6 / promos.length));
+    const list = [];
+    for (let r = 0; r < repeat; r += 1) {
+      for (const p of promos) {
+        list.push({
+          promo: p,
+          key: `${r}-${p.promotion_id || p.promotion_code}`
+        });
+      }
+    }
+    return list;
+  }, [promos]);
+
+  const marqueeDuration = Math.max(24, marqueeGroup.length * 4.5);
+
   const activeCategoryName =
     categories.find(c => String(c.category_id) === selectedCat)?.category_name ||
     "Tất cả sản phẩm";
+
+  const handlePromoBannerClick = () => {
+    if (onNavigate) {
+      onNavigate("promotions");
+    } else {
+      window.location.hash = "#promotions";
+    }
+  };
 
   return (
     <>
@@ -179,20 +283,47 @@ function CustomerStorefrontCatalog({
             <IconPromotions />
             Ưu đãi hiện có:
           </span>
-          {promos.map(p => (
-            <button
-              key={p.promotion_id || p.promotion_code}
-              type="button"
-              className="sf-promo-chip"
-              onClick={() => setSelectedPromo(p)}
-              aria-haspopup="dialog"
-              title="Xem chi tiết ưu đãi"
+          <div className="sf-promo-marquee">
+            <div
+              className="sf-promo-track"
+              style={{ "--sf-marquee-duration": `${marqueeDuration}s` }}
             >
-              <strong className="mono">{p.promotion_code}</strong>
-              <span>— {p.promotion_name}</span>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            </button>
-          ))}
+              {[0, 1].map(copyIdx => (
+                <div
+                  key={copyIdx}
+                  className="sf-promo-group"
+                  aria-hidden={copyIdx === 1 ? "true" : undefined}
+                >
+                  {marqueeGroup.map(({ promo: p, key }, idx) => {
+                    const isPrimaryFocus = copyIdx === 0 && idx < promos.length;
+                    return (
+                      <button
+                        key={`${copyIdx}-${key}`}
+                        type="button"
+                        className="sf-promo-chip"
+                        tabIndex={isPrimaryFocus ? 0 : -1}
+                        onClick={() => setSelectedPromo(p)}
+                        aria-haspopup="dialog"
+                        title="Xem chi tiết ưu đãi"
+                      >
+                        <strong className="mono">{p.promotion_code}</strong>
+                        <span>— {p.promotion_name}</span>
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path
+                            d="m6 3 5 5-5 5"
+                            stroke="currentColor"
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
@@ -228,31 +359,62 @@ function CustomerStorefrontCatalog({
       )}
 
       <div className="sf-catalog-layout">
-        <aside className="sf-cat-rail" aria-label="Danh mục siêu thị">
-          <div className="sf-cat-rail-title">Danh mục ngành hàng</div>
-          <button
-            type="button"
-            className={`sf-cat-btn ${selectedCat === "" ? "is-active" : ""}`}
-            aria-pressed={selectedCat === ""}
-            onClick={() => setSelectedCat("")}
-          >
-            <span>Tất cả sản phẩm</span>
-          </button>
-          {categories.map(cat => {
-            const id = String(cat.category_id);
-            return (
-              <button
-                key={cat.category_id}
-                type="button"
-                className={`sf-cat-btn ${selectedCat === id ? "is-active" : ""}`}
-                aria-pressed={selectedCat === id}
-                onClick={() => setSelectedCat(id)}
-              >
-                <span className="truncate">{cat.category_name}</span>
-              </button>
-            );
-          })}
-        </aside>
+        <div className="sf-sidebar-col">
+          <aside className="sf-cat-rail" aria-label="Danh mục siêu thị">
+            <div className="sf-cat-rail-title">Danh mục ngành hàng</div>
+            <button
+              type="button"
+              className={`sf-cat-btn ${selectedCat === "" ? "is-active" : ""}`}
+              aria-pressed={selectedCat === ""}
+              onClick={() => setSelectedCat("")}
+            >
+              <span>Tất cả sản phẩm</span>
+            </button>
+            {categories.map(cat => {
+              const id = String(cat.category_id);
+              return (
+                <button
+                  key={cat.category_id}
+                  type="button"
+                  className={`sf-cat-btn ${selectedCat === id ? "is-active" : ""}`}
+                  aria-pressed={selectedCat === id}
+                  onClick={() => setSelectedCat(id)}
+                >
+                  <span className="truncate">{cat.category_name}</span>
+                </button>
+              );
+            })}
+          </aside>
+
+          <section className="sf-promo-banner" aria-label="Khuyến mãi Siêu sale cuối tuần">
+            <span className="sf-promo-banner-badge">SIÊU SALE CUỐI TUẦN</span>
+            <h2 className="sf-promo-banner-title">
+              GIẢM ĐẾN <span className="sf-promo-banner-accent">30%</span>
+            </h2>
+            <p className="sf-promo-banner-desc">
+              Thực phẩm khô &amp; Đồ uống · Giao nhanh 2H
+            </p>
+            <div className="sf-promo-banner-art" aria-hidden="true">
+              <BannerGroceryIllustration />
+            </div>
+            <button
+              type="button"
+              className="sf-promo-banner-cta"
+              onClick={handlePromoBannerClick}
+            >
+              <span>Mua ngay</span>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="m6 3 5 5-5 5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </section>
+        </div>
 
         <div style={{ minWidth: 0 }}>
           <div className="sf-catalog-head">
@@ -315,7 +477,7 @@ function CustomerStorefrontCatalog({
                 return (
                   <article className="product-card" key={p.product_id}>
                     <div className="product-media">
-                      <ProductCategoryVisual product={p} />
+                      <StorefrontProductMedia product={p} />
                     </div>
 
                     <div className="product-body">

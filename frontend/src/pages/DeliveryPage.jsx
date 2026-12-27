@@ -31,6 +31,83 @@ import {
   useToast
 } from "../components/ui";
 
+const IN_PROGRESS_STATUSES = new Set(["DELIVERING", "PICKED_UP"]);
+const ASSIGNED_STATUSES = new Set(["ASSIGNED", "WAITING_ASSIGNMENT"]);
+const DONE_STATUSES = new Set(["DELIVERED", "FAILED", "RETURNED"]);
+
+function toTimestamp(value) {
+  if (!value) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const normalized = typeof value === "string" ? value.trim().replace(" ", "T") : value;
+  const time = Date.parse(normalized);
+  return Number.isNaN(time) ? null : time;
+}
+
+function getDeliveryGroup(status) {
+  if (IN_PROGRESS_STATUSES.has(status)) return 0; // Đang thực hiện
+  if (ASSIGNED_STATUSES.has(status)) return 1; // Được phân công
+  if (DONE_STATUSES.has(status)) return 2; // Đã hoàn thành / đã xong
+  return 3;
+}
+
+function compareTimeAsc(aTime, bTime, aId, bId) {
+  const aVal = aTime ?? Number.POSITIVE_INFINITY;
+  const bVal = bTime ?? Number.POSITIVE_INFINITY;
+  if (aVal !== bVal) return aVal - bVal;
+  return Number(aId || 0) - Number(bId || 0);
+}
+
+function compareTimeDesc(aTime, bTime, aId, bId) {
+  const aVal = aTime ?? Number.NEGATIVE_INFINITY;
+  const bVal = bTime ?? Number.NEGATIVE_INFINITY;
+  if (aVal !== bVal) return bVal - aVal;
+  return Number(bId || 0) - Number(aId || 0);
+}
+
+function compareDeliveries(a, b) {
+  const groupA = getDeliveryGroup(a.delivery_status);
+  const groupB = getDeliveryGroup(b.delivery_status);
+  if (groupA !== groupB) return groupA - groupB;
+
+  if (groupA === 0) {
+    // Đang thực hiện: gần nhất lên đầu
+    return compareTimeDesc(
+      toTimestamp(a.updated_at) ?? toTimestamp(a.picked_up_at) ?? toTimestamp(a.assigned_at),
+      toTimestamp(b.updated_at) ?? toTimestamp(b.picked_up_at) ?? toTimestamp(b.assigned_at),
+      a.delivery_id,
+      b.delivery_id
+    );
+  }
+
+  if (groupA === 1) {
+    // Được phân công: đến trước xếp trước
+    return compareTimeAsc(
+      toTimestamp(a.assigned_at) ?? toTimestamp(a.updated_at),
+      toTimestamp(b.assigned_at) ?? toTimestamp(b.updated_at),
+      a.delivery_id,
+      b.delivery_id
+    );
+  }
+
+  // Đã hoàn thành: hoàn thành sớm nhất lên đầu
+  return compareTimeAsc(
+    toTimestamp(a.delivered_at) ?? toTimestamp(a.updated_at),
+    toTimestamp(b.delivered_at) ?? toTimestamp(b.updated_at),
+    a.delivery_id,
+    b.delivery_id
+  );
+}
+
+function getCardTimestampMeta(delivery) {
+  if (delivery.delivery_status === "ASSIGNED" && delivery.assigned_at) {
+    return { label: "Phân công", value: delivery.assigned_at };
+  }
+  if (delivery.delivery_status === "DELIVERED" && delivery.delivered_at) {
+    return { label: "Hoàn thành", value: delivery.delivered_at };
+  }
+  return { label: "Cập nhật", value: delivery.updated_at };
+}
+
 function getNextStatus(status) {
   if (status === "ASSIGNED") return "PICKED_UP";
   if (status === "PICKED_UP") return "DELIVERING";
@@ -81,24 +158,28 @@ export function DeliveryPage() {
 
   useOrderUpdates(true, load);
 
+  const sortedRows = useMemo(
+    () => [...rows].sort(compareDeliveries),
+    [rows]
+  );
+
   const activeRows = useMemo(
     () =>
-      rows.filter(r =>
-        ["WAITING_ASSIGNMENT", "ASSIGNED", "PICKED_UP", "DELIVERING"].includes(
-          r.delivery_status
-        )
+      sortedRows.filter(
+        r =>
+          IN_PROGRESS_STATUSES.has(r.delivery_status) ||
+          ASSIGNED_STATUSES.has(r.delivery_status)
       ),
-    [rows]
+    [sortedRows]
   );
 
   const doneRows = useMemo(
-    () =>
-      rows.filter(r => ["DELIVERED", "FAILED", "RETURNED"].includes(r.delivery_status)),
-    [rows]
+    () => sortedRows.filter(r => DONE_STATUSES.has(r.delivery_status)),
+    [sortedRows]
   );
 
   const visibleRows =
-    filter === "ACTIVE" ? activeRows : filter === "DONE" ? doneRows : rows;
+    filter === "ACTIVE" ? activeRows : filter === "DONE" ? doneRows : sortedRows;
 
   const handleAdvance = async (delivery, nextStatus, extra = {}) => {
     try {
@@ -204,6 +285,7 @@ export function DeliveryPage() {
           {visibleRows.map(d => {
             const nextStatus = getNextStatus(d.delivery_status);
             const statusMeta = resolveStatusMeta(DELIVERY_STATUS_META, d.delivery_status);
+            const timeMeta = getCardTimestampMeta(d);
             const isBusy = updatingId === d.delivery_id;
             const mapsUrl = d.delivery_address
               ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
@@ -219,7 +301,7 @@ export function DeliveryPage() {
                       {d.order_code}
                     </span>
                     <span className="cell-sub num">
-                      Cập nhật: {formatDateTime(d.updated_at)}
+                      {timeMeta.label}: {formatDateTime(timeMeta.value)}
                     </span>
                   </div>
                   <Badge tone={statusMeta.tone} dot>

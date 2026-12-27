@@ -214,13 +214,14 @@ function AppShell() {
   const shellFamily = getShellFamily(roles);
 
   const pages = {
-    dashboard: <DashboardPage key="day" mode="day" />,
+    dashboard: <DashboardPage key="day" mode="day" user={user} onNavigate={setActive} />,
     products: (
       <ProductsPage
         user={user}
         externalQuery={isCustomerOnly ? storeSearch : undefined}
         cartItems={cartSnapshot.items}
         onCartChange={refreshCart}
+        onNavigate={isCustomerOnly ? setActive : undefined}
       />
     ),
     cart: <CartPage onNavigate={setActive} onCartChange={refreshCart} />,
@@ -230,8 +231,8 @@ function AppShell() {
     promotions: <PromotionsPage user={user} />,
     delivery: <DeliveryPage />,
     invoices: <InvoiceHistoryPage />,
-    pos: <PosPage user={user} />,
-    reports: <DashboardPage key="month" mode="month" />,
+    pos: <PosPage user={user} onNav={setActive} onLogout={handleLogout} />,
+    reports: <DashboardPage key="month" mode="month" user={user} onNavigate={setActive} />,
     profile: <ProfilePage user={user} setUser={setUser} />
   };
 
@@ -277,6 +278,8 @@ function AppShell() {
       onNav={setActive}
       active={active}
       fullWidth={active === "support"}
+      posFullscreen={active === "pos"}
+      reportLayout={active === "dashboard" || active === "reports"}
     >
       {page}
     </BackofficeShell>

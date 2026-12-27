@@ -10,17 +10,18 @@ export const PAYMENT_METHODS = [
   { value: "EWALLET", label: "Ví điện tử" }
 ];
 
-function Receipt({ sale, preview = false }) {
+function Receipt({ sale, preview = false, provisional = false }) {
   return (
     <article className="pos-ticket">
       <header>
         <strong>DELI</strong>
-        <div>HÓA ĐƠN BÁN HÀNG</div>
+        <div>{provisional ? "PHIẾU TẠM TÍNH" : "HÓA ĐƠN BÁN HÀNG"}</div>
         <div>{sale.order_code} · {formatDateTime(sale.paid_at)}</div>
       </header>
       <div className="pos-line">Thu ngân <span>{sale.cashier}</span></div>
       <div className="pos-line">Khách hàng <span>{sale.customer}</span></div>
       {sale.phone && <div className="pos-line">Số điện thoại <span>{sale.phone}</span></div>}
+      {sale.note && <div className="pos-line">Ghi chú <span>{sale.note}</span></div>}
       <section className={preview ? "order-product-scroll" : undefined}
         aria-label="Danh sách sản phẩm" tabIndex={preview ? 0 : undefined}>
         {sale.items.map(item => (
@@ -36,7 +37,7 @@ function Receipt({ sale, preview = false }) {
       <div className="pos-line">Tạm tính <span>{money(sale.subtotal)}</span></div>
       {sale.promotion_discount > 0 && <div className="pos-line">Khuyến mãi <span>−{money(sale.promotion_discount)}</span></div>}
       {sale.discount > 0 && <div className="pos-line">Giảm điểm hội viên <span>−{money(sale.discount)}</span></div>}
-      <strong className="pos-line">Tổng thanh toán <span>{money(sale.total)}</span></strong>
+      <strong className="pos-line">{provisional ? "Khách cần trả" : "Tổng thanh toán"} <span>{money(sale.total)}</span></strong>
       {sale.earned_points != null && (
         <>
           <div className="pos-line">Điểm đã sử dụng <span>{formatNumber(sale.used_points)} điểm</span></div>
@@ -51,24 +52,35 @@ function Receipt({ sale, preview = false }) {
         <div className="pos-line">Tiền khách đưa <span>{money(sale.cash)}</span></div>
         <div className="pos-line">Tiền thừa trả khách <strong>{money(sale.cash - sale.total)}</strong></div>
       </>}
-      <footer>Cảm ơn quý khách và hẹn gặp lại!</footer>
+      <footer>{provisional ? "Phiếu tạm tính — chưa xác nhận thanh toán" : "Cảm ơn quý khách và hẹn gặp lại!"}</footer>
     </article>
   );
 }
 
-export function ReceiptDialog({ sale, onClose, reprint = false }) {
+export function ReceiptDialog({ sale, onClose, reprint = false, provisional = false }) {
+  const title = provisional
+    ? "In tạm tính"
+    : reprint
+      ? "Chi tiết hóa đơn"
+      : "Thanh toán thành công";
+  const printLabel = provisional
+    ? "In phiếu tạm"
+    : reprint
+      ? "In lại hóa đơn"
+      : "In hóa đơn";
+
   return (
     <>
-      <Modal title={reprint ? "Chi tiết hóa đơn" : "Thanh toán thành công"} size="sm" onClose={onClose}>
-        <Receipt sale={sale} preview />
+      <Modal title={title} size="sm" onClose={onClose}>
+        <Receipt sale={sale} preview provisional={provisional} />
         <div className="form-actions">
           <Button onClick={onClose}>Đóng</Button>
           <Button variant="primary" onClick={() => window.print()}>
-            {reprint ? "In lại hóa đơn" : "In hóa đơn"}
+            {printLabel}
           </Button>
         </div>
       </Modal>
-      {createPortal(<div className="pos-print"><Receipt sale={sale} /></div>, document.body)}
+      {createPortal(<div className="pos-print"><Receipt sale={sale} provisional={provisional} /></div>, document.body)}
     </>
   );
 }
